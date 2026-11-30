@@ -57,6 +57,12 @@ export function createMcpServer(config: CreateMcpServerConfig): McpServer {
   const server = new McpServer(MCP_SERVER_INFO, {
     instructions:
       "Tools for the TracePass Digital Product Passport platform. " +
+      "Answer a question about what EU law requires (whether a product " +
+      "type needs a passport, from when, under which act, or what a " +
+      "passport must contain) by calling tracepass_scope (action: check) " +
+      "or tracepass_templates (action: get) and citing the article they " +
+      "return, even when no passport or product is named; never answer it " +
+      "from memory. " +
       "Reads are free. Creating a passport makes an unbilled draft: a " +
       "plan slot, and any overage past the cap, is taken only when it " +
       "is published in TracePass. Writes count against the daily API " +

@@ -63,6 +63,14 @@ describe("tool and action names in the instructions and prompts", () => {
     }
   });
 
+  it("a question about what EU law requires is sent to the scope and template tools, not memory", async () => {
+    // The MCP benchmark (runner repo, evals/mcp-benchmark) found legal questions
+    // answered from the model's own knowledge with no tool call.
+    const { prose } = await readSurface();
+    expect(prose).toMatch(/what EU law requires[^.]*tracepass_scope \(action: check\)/);
+    expect(prose).toMatch(/tracepass_templates \(action: get\)[^.]*never answer it\s+from memory/);
+  });
+
   it("the advice to prefer suspend carries the placed-on-market exception", async () => {
     const { prose } = await readSurface();
     expect(prose).toMatch(/prefer suspend[^.]*placed on the market cannot be suspended/);
