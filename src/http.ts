@@ -346,6 +346,9 @@ const PROTECTED_RESOURCE_METADATA = {
     "documents:write",
     "suppliers:read",
     "suppliers:write",
+    // tracepass_scope calls /api/v1/scope/check, which accepts it; the 401 challenge
+    // asks for it, so the metadata must declare it (a test holds the two together).
+    "regulatory:read",
     "access_grants:read",
     "access_grants:write",
     "offline_access",
@@ -523,6 +526,17 @@ function toWebRequest(req: IncomingMessage, body: string | undefined): Request {
  * @param res the response to write the 401 to
  * @param reason whether the credential was missing or rejected
  */
+/**
+ * The `error` attribute of a Bearer challenge. RFC 6750 §3.1: a request that sent no
+ * credential gets no error code; a rejected credential gets `invalid_token`, which is
+ * what tells an OAuth client to refresh or re-authenticate.
+ * @param reason whether the credential was missing or rejected
+ * @returns the attribute with its trailing separator, or "" for a missing credential
+ */
+export function challengeError(reason: "missing" | "invalid"): string {
+  return reason === "invalid" ? 'error="invalid_token", ' : "";
+}
+
 function sendAuthChallenge(res: ServerResponse, reason: "missing" | "invalid"): void {
   const desc =
     reason === "missing"
@@ -530,7 +544,7 @@ function sendAuthChallenge(res: ServerResponse, reason: "missing" | "invalid"): 
       : "The credential was rejected (expired or invalid). Refresh your OAuth token or re-authenticate (see resource_metadata), or check your API key.";
   res.setHeader(
     "WWW-Authenticate",
-    'Bearer realm="TracePass MCP", error="invalid_token", ' +
+    `Bearer realm="TracePass MCP", ${challengeError(reason)}` +
       `resource_metadata="https://ai.tracepass.eu${PROTECTED_RESOURCE_METADATA_PATH}", ` +
       `scope="${DEFAULT_CHALLENGE_SCOPE}", ` +
       `error_description="${desc}"`,
@@ -558,7 +572,7 @@ function sendComplianceAuthChallenge(res: ServerResponse, reason: "missing" | "i
       : "The credential was rejected. Refresh your OAuth token or re-authenticate (see resource_metadata), or check your API key.";
   res.setHeader(
     "WWW-Authenticate",
-    'Bearer realm="TracePass DPP Compliance Assistant", error="invalid_token", ' +
+    `Bearer realm="TracePass DPP Compliance Assistant", ${challengeError(reason)}` +
       `resource_metadata="https://ai.tracepass.eu${COMPLIANCE_PROTECTED_RESOURCE_METADATA_PATH}", ` +
       `error_description="${desc}"`,
   );

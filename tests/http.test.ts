@@ -219,6 +219,63 @@ describe("the /mcp 401 challenge asks for the default scopes only", () => {
   });
 });
 
+describe("OAuth challenge and metadata agree (RFC 6750, RFC 9728)", () => {
+  /**
+   * POST a tools/call with no credential and read the 401 challenge.
+   * @param port the test server's port
+   * @param path the endpoint path
+   * @returns the WWW-Authenticate header
+   */
+  async function challengeOf(port: number, path: string): Promise<string> {
+    const res = await fetch(`http://127.0.0.1:${String(port)}${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "tracepass_templates", arguments: { action: "list" } },
+      }),
+    });
+    expect(res.status).toBe(401);
+    await res.body?.cancel();
+    return res.headers.get("www-authenticate") ?? "";
+  }
+
+  it("every scope the /mcp challenge asks for is declared in its protected-resource metadata", async () => {
+    const srv = await startTestServer();
+    try {
+      const challenge = await challengeOf(srv.port, "/mcp");
+      const asked = (/scope="([^"]*)"/.exec(challenge)?.[1] ?? "").split(" ").filter(Boolean);
+      expect(asked.length).toBeGreaterThan(0);
+      const meta = (await (
+        await fetch(`http://127.0.0.1:${String(srv.port)}/.well-known/oauth-protected-resource`)
+      ).json()) as { scopes_supported: string[] };
+      expect(asked.filter((s) => !meta.scopes_supported.includes(s))).toEqual([]);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it.each(["/mcp", "/compliance/mcp"])(
+    "%s: a request with no credential gets no error code (RFC 6750 §3.1)",
+    async (path) => {
+      const srv = await startTestServer();
+      try {
+        const challenge = await challengeOf(srv.port, path);
+        expect(challenge).toMatch(/^Bearer /);
+        expect(challenge).toContain("resource_metadata=");
+        expect(challenge).not.toMatch(/\berror="/);
+      } finally {
+        await srv.close();
+      }
+    },
+  );
+});
+
 // ── DNS-rebinding guard: Origin and Host on the MCP endpoints ───────────────────
 describe("Origin / Host guard on the MCP endpoints", () => {
   let srv: { port: number; close: () => Promise<void> };
