@@ -16,6 +16,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { createMcpServer } from "../src/server.js";
+import { buildTools, RETIRED_ACTION_ALIASES } from "../src/tools.js";
+import type { TracePassClient } from "../src/api-client.js";
 
 /** One captured v1 call: method and path with query. */
 interface Captured {
@@ -166,8 +168,54 @@ describe("addressing a passport by id or serial", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it.each([
+  it("treats an empty serial as not sent", async () => {
+    const { client, calls } = await connect();
+    const r = await client.callTool({
+      name: "tracepass_passports",
+      arguments: { action: "get", args: { id: "p1", serial: "" } },
+    });
+    await client.close();
+    expect(r.isError, textOf(r)).toBeFalsy();
+    expect(calls).toEqual([{ method: "GET", path: "/api/v1/passports/p1" }]);
+  });
+
+  const ALIAS_CASES: [string, string, Record<string, unknown>, string, string][] = [
     ["tracepass_passports", "get_by_serial", {}, "GET", "/api/v1/passports/by-serial/SN-1?gtin=1"],
+    [
+      "tracepass_passports",
+      "get_condition_flags_by_serial",
+      {},
+      "GET",
+      "/api/v1/passports/by-serial/SN-1/condition-flags?gtin=1",
+    ],
+    [
+      "tracepass_passports",
+      "set_condition_flags_by_serial",
+      { flags: { hasBMS: true } },
+      "PATCH",
+      "/api/v1/passports/by-serial/SN-1/condition-flags?gtin=1",
+    ],
+    [
+      "tracepass_passports",
+      "capture_measurements_by_serial",
+      { measurements: [{ fieldKey: "stateOfHealth", value: 97, measuredAt: "2026-11-30" }] },
+      "POST",
+      "/api/v1/passports/by-serial/SN-1/measurements?gtin=1",
+    ],
+    [
+      "tracepass_passports",
+      "list_measurements_by_serial",
+      { limit: 5 },
+      "GET",
+      "/api/v1/passports/by-serial/SN-1/measurements?limit=5&gtin=1",
+    ],
+    [
+      "tracepass_passport_lifecycle",
+      "archive_by_serial",
+      { reason: "recycled" },
+      "POST",
+      "/api/v1/passports/by-serial/SN-1/archive?gtin=1",
+    ],
     [
       "tracepass_passports",
       "get_qr_by_serial",
@@ -203,7 +251,16 @@ describe("addressing a passport by id or serial", () => {
       "POST",
       "/api/v1/passports/by-serial/SN-1/suspend?gtin=1",
     ],
-  ])(
+  ];
+
+  it("has a routing case for every retired action name", () => {
+    const covered = new Set(ALIAS_CASES.map(([tool, action]) => `${tool}.${action}`));
+    for (const [tool, aliases] of Object.entries(RETIRED_ACTION_ALIASES)) {
+      for (const alias of Object.keys(aliases)) expect(covered).toContain(`${tool}.${alias}`);
+    }
+  });
+
+  it.each(ALIAS_CASES)(
     "the retired %s %s still routes through the SDK",
     async (tool, action, extra, method, path) => {
       const { client, calls } = await connect();
@@ -214,6 +271,26 @@ describe("addressing a passport by id or serial", () => {
       await client.close();
       expect(r.isError, textOf(r)).toBeFalsy();
       expect(calls).toEqual([{ method, path }]);
+    },
+  );
+});
+
+describe("the example in every tool description", () => {
+  const tools = buildTools({} as TracePassClient);
+
+  it.each(tools.map((t) => [t.name, t] as const))(
+    "%s: is the line the description ends with, and runs as one v1 call",
+    async (name, tool) => {
+      const line = tool.description.split("\n").at(-1) ?? "";
+      expect(line).toContain(`action '${tool.example.action}', args {`);
+      const { client, calls } = await connect();
+      const r = await client.callTool({
+        name,
+        arguments: { action: tool.example.action, args: tool.example.args },
+      });
+      await client.close();
+      expect(r.isError, textOf(r)).toBeFalsy();
+      expect(calls).toHaveLength(1);
     },
   );
 });

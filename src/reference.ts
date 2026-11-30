@@ -20,7 +20,7 @@ export interface ReferenceDoc {
 const PASSPORTS = `# tracepass_passports — reference
 
 ## Addressing a passport
-An action that reads or changes one passport takes its \`id\` or its \`serial\`, not both. A serial is unique only within a GTIN: when the account holds the same serial under two GTINs, a serial-only call answers 409 ambiguous_serial, and \`gtin\` picks one. The same addressing works in tracepass_passport_fields update, tracepass_epcis export and tracepass_passport_lifecycle suspend / archive. The older \`*_by_serial\` action names (get_by_serial, get_qr_by_serial, …) are still accepted and run the base action.
+The actions marked \`id|serial\` (get, get_qr, get/set_condition_flags, capture/list/latest_measurements; tracepass_passport_fields update; tracepass_epcis export; tracepass_passport_lifecycle suspend and archive) take the passport's \`id\` or its \`serial\`, not both; an empty string counts as not sent. Every other action takes \`id\`. A serial is unique only within a GTIN: when the account holds the same serial under two GTINs, a serial-only call answers 409 ambiguous_serial, and \`gtin\` picks one. The older \`*_by_serial\` action names (get_by_serial, get_qr_by_serial, …) are still accepted and run the base action.
 
 ## Identifier schemes (EN 18219)
 Passports are identified by one of five schemes. Battery passports (Battery Regulation Art. 77(3)) accept ONLY gs1 and iso15459.

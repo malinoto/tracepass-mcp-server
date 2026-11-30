@@ -251,7 +251,7 @@ describe("Origin / Host guard on the MCP endpoints", () => {
     });
   }
 
-  it.each(["/mcp", "/compliance/mcp", "/supplier/mcp"])(
+  it.each(["/mcp", "/compliance/mcp", "/supplier/mcp", "/supplier/mcp/abcdefghijklmnop1234"])(
     "%s refuses a foreign Origin with 403 before anything else runs",
     async (path) => {
       const res = await post(path, "https://evil.example");
@@ -285,6 +285,9 @@ describe("originHostRefusal", () => {
       /rebound\.example/,
     );
     expect(originHostRefusal({}, origins, hosts)).toMatch(/\(none\)/);
+    // Case-insensitive, and the scheme's default port is the same host.
+    expect(originHostRefusal({ host: "AI.TracePass.eu:443" }, origins, hosts)).toBeUndefined();
+    expect(originHostRefusal({ host: "ai.tracepass.eu:8443" }, origins, hosts)).toMatch(/8443/);
   });
 
   it("refuses an Origin only when one is sent and not allowed", () => {

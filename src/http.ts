@@ -139,7 +139,16 @@ const ALLOWED_ORIGINS: ReadonlySet<string> = new Set(
  * with the port when it is not the default). Unset, the host is not checked, so a
  * local stack reached by a container name keeps working.
  */
-const ALLOWED_HOSTS: ReadonlySet<string> = new Set(envList("MCP_ALLOWED_HOSTS"));
+const ALLOWED_HOSTS: ReadonlySet<string> = new Set(envList("MCP_ALLOWED_HOSTS").map(normalHost));
+
+/**
+ * A Host value compared case-insensitively and without the scheme's default port.
+ * @param host the Host header or an allowed entry
+ * @returns the lower-cased host, `:443` / `:80` dropped
+ */
+function normalHost(host: string): string {
+  return host.toLowerCase().replace(/:(443|80)$/, "");
+}
 
 /**
  * Why a request to an MCP endpoint is refused for its `Origin` or `Host`, if it is.
@@ -158,7 +167,7 @@ export function originHostRefusal(
   if (headers.origin !== undefined && !allowedOrigins.has(headers.origin)) {
     return `Origin ${headers.origin} may not call this MCP endpoint.`;
   }
-  if (allowedHosts.size > 0 && !allowedHosts.has(headers.host ?? "")) {
+  if (allowedHosts.size > 0 && !allowedHosts.has(normalHost(headers.host ?? ""))) {
     return `This MCP endpoint does not answer to host ${headers.host ?? "(none)"}.`;
   }
   return undefined;

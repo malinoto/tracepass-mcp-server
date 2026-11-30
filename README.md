@@ -138,7 +138,9 @@ Restricted and authority passport data is read through access grants the owner i
 
 **Changed in 1.24.0:** `archive`, `archive_by_serial`, `suspend`, `suspend_by_serial`, and `place_on_market` moved from `tracepass_passports` to `tracepass_passport_lifecycle`; `archive` on products moved there as `archive_product`. This separates irreversible and public-facing actions so a client's "always allow" on the read-only passport tool no longer also allows them. Calls to the old names on the old tools return an error naming the new tool.
 
-An action on one passport takes its TracePass `id` **or** the customer's own
+The actions that read or change one passport by serial (`get`, `get_qr`, the
+condition-flag and measurement actions, fields `update`, EPCIS `export`, lifecycle
+`suspend` and `archive`) take its TracePass `id` **or** the customer's own
 `serial` (not both). A serial is unique only _within a GTIN_, so if the same
 serial exists under two GTINs in your account a serial-only call returns
 **409 `ambiguous_serial`** — pass the optional `gtin` arg to pick one.
@@ -147,7 +149,9 @@ serial exists under two GTINs in your account a serial-only call returns
 `get_qr_by_serial`, `update_by_serial`, `export_by_serial`, `suspend_by_serial`,
 `archive_by_serial`, …) are folded into their base action, which now takes
 `serial` as well as `id`. The old names are no longer listed but still work.
-Input schemas are strict: an unknown key is refused instead of being dropped.
+Input schemas are now strict: a call with an unknown key fails instead of having
+the key ignored, and a call that sends both `id` and `serial` fails instead of
+using `id`.
 
 The **`tracepass_passports` `compliance`** action returns a three-tier
 compliance verdict (`compliant` / `compliant_with_warnings` /
