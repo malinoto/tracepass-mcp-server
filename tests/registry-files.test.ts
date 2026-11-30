@@ -36,8 +36,12 @@ describe("npm package contents", () => {
       cwd: root,
       encoding: "utf8",
     });
-    const [pack] = JSON.parse(out) as { files: { path: string }[] }[];
-    const paths = (pack?.files ?? []).map((f) => f.path);
+    // npm 11 answers an array of packs; npm 12 an object keyed by package name.
+    const parsed = JSON.parse(out) as unknown;
+    const packs = (Array.isArray(parsed) ? parsed : Object.values(parsed as object)) as {
+      files?: { path: string }[];
+    }[];
+    const paths = (packs[0]?.files ?? []).map((f) => f.path);
     expect(paths).toEqual(expect.arrayContaining(["SECURITY.md", "README.md", "LICENSE"]));
   });
 });
