@@ -30,7 +30,7 @@ import { errorResult } from "./result.js";
  */
 export const MCP_SERVER_INFO = {
   name: "tracepass",
-  version: "1.30.2",
+  version: "1.30.3",
 } as const;
 
 /** What the main server needs to reach the v1 API on behalf of one caller. */
