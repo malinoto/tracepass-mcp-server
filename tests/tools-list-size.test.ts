@@ -114,6 +114,7 @@ describe("reference resources behind the tool descriptions", () => {
     expect(text("passports")).toMatch(/iec61406 — \{ scheme:"iec61406"/);
     expect(text("passports")).toMatch(/registry_not_ready/);
     expect(text("passports")).toMatch(/field_not_applicable/);
+    expect(text("passports")).toMatch(/409 identifier_required/);
     expect(text("lifecycle")).toMatch(/registry_host_not_allowed/);
     expect(text("lifecycle")).toMatch(/reason_contradicts_placement/);
     expect(text("scope")).toMatch(/scope_answer_cap/);

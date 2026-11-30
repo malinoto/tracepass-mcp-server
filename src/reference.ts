@@ -45,7 +45,7 @@ A repurposed, remanufactured or reused battery needs a NEW passport linked to th
 The server derives batteryStatus from the triggers and links your own predecessor passports back. Immutable after create. Rule violations return 422 with the rule code (duplicate_predecessor, predecessor_not_found, status_trigger_mismatch, …).
 
 ## QR
-symbology=datamatrix renders an ISO/IEC 16022 Data Matrix instead of a QR (EN 18220 permits both; same passport URL).
+symbology=datamatrix renders an ISO/IEC 16022 Data Matrix instead of a QR (EN 18220 permits both; same passport URL). A draft started in the dashboard without its product identifier has no QR yet: get_qr answers 409 identifier_required until the identifier is set.
 
 ## Snapshots (EN 18221 change archive)
 A snapshot is written on publish and after every change to a non-draft passport. list_snapshots returns, newest first, per snapshot: id, version, reason (published|field_edit|status_change|baseline|…), actor (when known), snapshotAt, contentHash, hashValid (re-verified on every read), restorable, fieldCount. With \`at\` it returns the single snapshot valid at that instant (full record plus validFrom/validUntil), which answers "what did this passport say on date D"; 404 before the first snapshot. get_snapshot returns the complete JSON-LD the passport asserted at that time, plus hash and hashValid. Entries form a hash chain: each carries contentHash, hashMethod (jcs-sha256 = RFC 8785 canonical JSON + SHA-256; older entries: sorted-json-sha256) and previousHash, and the list adds chainLink per entry plus a verdict on the whole chain. Both count 1 against the daily read budget.

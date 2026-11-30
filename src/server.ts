@@ -65,7 +65,8 @@ export function createMcpServer(config: CreateMcpServerConfig): McpServer {
       "Irreversible actions (archive, suspend, record_registration, " +
       "place_on_market) are in tracepass_passport_lifecycle — always confirm " +
       "with the user before calling them; prefer suspend when a change might " +
-      "need undoing. " +
+      "need undoing, except that a passport placed on the market cannot be " +
+      "suspended (it must stay public). " +
       "EU DPP Registry: the economic operator registers a battery passport " +
       "itself, on the Registry website. TracePass prepares what it submits " +
       "(tracepass_passports prepare_registry_upi / prepare_registry_upload_file) " +

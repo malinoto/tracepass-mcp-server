@@ -181,7 +181,9 @@ negligible. Don't "optimize" this into direct lib calls.
   side-effect-free (no writes, no billable calls). Prompts = workflow seeds that
   encode TracePass's intended approach (review before publish, no bulk
   creation without consent) and are genuinely pure (static `GetPromptResult` text,
-  no I/O at registration or get). Keep prompts pure and resources read-only.
+  no I/O at registration or get). Keep prompts pure and resources read-only. The prose in the prompts and the server instructions names tools and actions;
+  `tests/prompts-drift.test.ts` fails when one of those names is not published (a new
+  value or code word that is not a tool or action goes in its `NOT_A_NAME` list).
 
 ## Releasing (THREE independent channels)
 

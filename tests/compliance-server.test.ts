@@ -924,6 +924,7 @@ describe("scope_check request contract", () => {
       role: "maker",
       placedOnMarket: { date: "2027" },
       facts: { "battery.capacityKWh": 10 },
+      lifecycleEvent: "repurposed",
       locale: "en",
     };
     const { client, calls } = stubClient();
@@ -944,6 +945,26 @@ describe("scope_check request contract", () => {
     if (!existsSync(specPath)) return; // CI clones this repo alone.
     const accepted = scopeCheckSchema(specPath).properties.category?.enum ?? [];
     expect([...SCOPE_CATEGORIES].sort()).toEqual([...accepted].sort());
+  });
+
+  it("offers exactly the lifecycle events the published OpenAPI spec accepts", () => {
+    const specPath = join(ROOT, "..", "tracepass", "public", "openapi.json");
+    if (!existsSync(specPath)) return; // CI clones this repo alone.
+    const accepted = scopeCheckSchema(specPath).properties.lifecycleEvent?.enum ?? [];
+    const scope = tool(buildComplianceTools(stubClient().client), "scope_check");
+    const event = (
+      scope.inputSchema as unknown as Record<string, { unwrap: () => { options: string[] } }>
+    ).lifecycleEvent;
+    expect([...(event?.unwrap().options ?? [])].sort()).toEqual([...accepted].sort());
+  });
+
+  it("sends a repurposing event as lifecycleEvent, never as a fact (the Art. 77(7) rule keys on it)", async () => {
+    const { client, calls } = stubClient();
+    const scope = tool(buildComplianceTools(client), "scope_check");
+    await scope.handler({ category: "battery", lifecycleEvent: "repurposed" });
+    const body = (calls[0] ?? expect.unreachable("no call")).body as Record<string, unknown>;
+    expect(body.lifecycleEvent).toBe("repurposed");
+    expect(body.facts).toBeUndefined();
   });
 
   it("declares category as an enum, so a free-text category never reaches the API", () => {

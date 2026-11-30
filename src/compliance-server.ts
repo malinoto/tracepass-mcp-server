@@ -332,6 +332,20 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
           .describe(
             'Product facts the scope rules declare, e.g. {"battery.capacityKWh": 10}. Any other key is rejected, so pass only a fact you know the rules use (such as one a needs_input result asked for), and never the user\'s question or free text.',
           ),
+        lifecycleEvent: z
+          .enum([
+            "prepared_for_reuse",
+            "prepared_for_repurposing",
+            "repurposed",
+            "remanufactured",
+            "repaired",
+            "became_waste",
+            "recycled",
+          ])
+          .optional()
+          .describe(
+            "What happened to a used product before it is offered again, when the user says so: prepared_for_reuse, prepared_for_repurposing, repurposed, remanufactured, repaired, became_waste or recycled. Not a fact key. Omit it for a new product.",
+          ),
         locale: z
           .enum(["en", "bg", "de", "it"])
           .optional()
@@ -350,6 +364,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
             ...(args.role ? { role: args.role } : {}),
             ...(args.placedOnMarket ? { placedOnMarket: args.placedOnMarket } : {}),
             ...(args.facts ? { facts: args.facts } : {}),
+            ...(args.lifecycleEvent ? { lifecycleEvent: args.lifecycleEvent } : {}),
             ...(args.locale ? { locale: args.locale } : {}),
           }),
         ),
