@@ -198,9 +198,63 @@ function isErr(v: unknown): v is ToolResult {
  * here with a message the model can act on. `null` is a value: it clears the
  * field.
  */
-const FIELD_VALUE = z
-  .unknown()
-  .refine((v) => v !== undefined, { message: "value is required (pass null to clear the field)" });
+const FIELD_VALUE = z.unknown().optional();
+
+/**
+ * A field write sends `value`, or `notApplicable` (with `reason` when true), never both.
+ * @param b - the parsed args
+ * @param b.value - the value, if sent
+ * @param b.notApplicable - the not-applicable mark, if sent
+ * @param b.reason - why the field does not apply
+ * @param ctx - the refinement context
+ */
+function fieldWriteRefine(
+  b: { value?: unknown; notApplicable?: boolean; reason?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (b.notApplicable === undefined) {
+    if (b.value === undefined)
+      ctx.addIssue({
+        code: "custom",
+        path: ["value"],
+        message:
+          "value is required (pass null to clear the field, or notApplicable: true with a reason)",
+      });
+    return;
+  }
+  if (b.value !== undefined && b.value !== null)
+    ctx.addIssue({
+      code: "custom",
+      path: ["value"],
+      message: "send value or notApplicable, not both",
+    });
+  if (b.notApplicable && !b.reason)
+    ctx.addIssue({
+      code: "custom",
+      path: ["reason"],
+      message: "reason is required with notApplicable: true",
+    });
+}
+
+/**
+ * The PATCH body for a field write.
+ * @param p - the parsed args
+ * @param p.value - the value, if sent
+ * @param p.source - the declared source
+ * @param p.notApplicable - the not-applicable mark, if sent
+ * @param p.reason - why the field does not apply
+ * @returns the request body
+ */
+function fieldWriteBody(p: {
+  value?: unknown;
+  source?: string;
+  notApplicable?: boolean;
+  reason?: string;
+}): Record<string, unknown> {
+  if (p.notApplicable !== undefined)
+    return { notApplicable: p.notApplicable, ...(p.reason ? { reason: p.reason } : {}) };
+  return { value: p.value, ...(p.source ? { source: p.source } : {}) };
+}
 
 // ── Per-action arg schemas ──────────────────────────────────────
 // Reused by the handlers as validators. Kept here, one per action,
@@ -611,19 +665,27 @@ const SCHEMAS = {
     expiresInDays: GRANT_EXPIRES.optional(),
   }),
 
-  fieldUpdate: z.object({
-    id: z.string().min(1),
-    fieldKey: z.string().min(1),
-    value: FIELD_VALUE,
-    source: FIELD_SOURCE.optional(),
-  }),
-  fieldUpdateBySerial: z.object({
-    serial: z.string().min(1),
-    fieldKey: z.string().min(1),
-    value: FIELD_VALUE,
-    gtin: z.string().optional(),
-    source: FIELD_SOURCE.optional(),
-  }),
+  fieldUpdate: z
+    .object({
+      id: z.string().min(1),
+      fieldKey: z.string().min(1),
+      value: FIELD_VALUE,
+      source: FIELD_SOURCE.optional(),
+      notApplicable: z.boolean().optional(),
+      reason: z.string().min(10).max(500).optional(),
+    })
+    .superRefine(fieldWriteRefine),
+  fieldUpdateBySerial: z
+    .object({
+      serial: z.string().min(1),
+      fieldKey: z.string().min(1),
+      value: FIELD_VALUE,
+      gtin: z.string().optional(),
+      source: FIELD_SOURCE.optional(),
+      notApplicable: z.boolean().optional(),
+      reason: z.string().min(10).max(500).optional(),
+    })
+    .superRefine(fieldWriteRefine),
 
   partySet: z.object({
     id: z.string().min(1),
@@ -1222,7 +1284,8 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     description:
       "Update field values on a Digital Product Passport. Every change is audit-logged with the credential (API key or connected app) and this MCP channel.\n\n" +
       '`source` (optional): omit it or pass "manual" when the user gave you the value or it comes from their own records — written with the user\'s rights (approved for an API key or an admin; sent to review for a connected app acting for an editor). Pass "ai_suggested" when you found or inferred it yourself: it goes to the dashboard review queue for a human, and is refused on fields only the operator may state or that must be measured (e.g. stateOfHealth).\n\n' +
-      "Actions (pass via `action`; `{…}` is the `args` object):\n- update — { id, fieldKey, value, source? }. `value` type matches the field's dataType.\n- update_by_serial — { serial, fieldKey, value, gtin?, source? }. On 409 ambiguous_serial (a serial is unique only WITHIN a GTIN) pass `gtin`.",
+      "Actions (pass via `action`; `{…}` is the `args` object):\n- update — { id, fieldKey, value, source? }. `value` type matches the field's dataType.\n- update_by_serial — { serial, fieldKey, value, gtin?, source? }. On 409 ambiguous_serial (a serial is unique only WITHIN a GTIN) pass `gtin`.\n\n" +
+      "Field doesn't apply to the product: send `notApplicable: true` + `reason` instead of `value` (refused if required); `false` undoes.",
     inputSchema: {
       action: z.enum(["update", "update_by_serial"]),
       args: z
@@ -1235,6 +1298,8 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           source: FIELD_SOURCE.optional().describe(
             "manual (default) | ai_suggested (goes to human review).",
           ),
+          notApplicable: z.boolean().optional(),
+          reason: z.string().optional(),
         })
         .partial()
         .optional(),
@@ -1253,10 +1318,10 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           const p = parseArgs(SCHEMAS.fieldUpdate, a.args, "tracepass_passport_fields", action);
           if (isErr(p)) return p;
           return apiResult(
-            await client.patch(`/api/v1/passports/${seg(p.id)}/fields/${seg(p.fieldKey)}`, {
-              value: p.value,
-              ...(p.source ? { source: p.source } : {}),
-            }),
+            await client.patch(
+              `/api/v1/passports/${seg(p.id)}/fields/${seg(p.fieldKey)}`,
+              fieldWriteBody(p),
+            ),
           );
         }
         case "update_by_serial": {
@@ -1270,7 +1335,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           return apiResult(
             await client.patch(
               `/api/v1/passports/by-serial/${seg(p.serial)}/fields/${seg(p.fieldKey)}${qs({ gtin: p.gtin })}`,
-              { value: p.value, ...(p.source ? { source: p.source } : {}) },
+              fieldWriteBody(p),
             ),
           );
         }

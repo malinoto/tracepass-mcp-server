@@ -1074,9 +1074,41 @@ describe("tracepass_passport_fields — actions", () => {
     for (const r of [byId, bySerial]) {
       expect(r.isError).toBe(true);
       expect(JSON.stringify(r.content)).toContain(
-        "value is required (pass null to clear the field)",
+        "value is required (pass null to clear the field",
       );
     }
+    expect(calls).toHaveLength(0);
+  });
+
+  it("sends notApplicable with its reason instead of a value, on both actions", async () => {
+    const { tool, calls } = fieldsTool();
+    const reason = "The product contains no battery.";
+    await tool.handler({
+      action: "update",
+      args: { id: "p1", fieldKey: "weight", notApplicable: true, reason },
+    });
+    await tool.handler({
+      action: "update_by_serial",
+      args: { serial: "SN-1", fieldKey: "weight", notApplicable: false },
+    });
+    expect(calls.map((c) => c.body)).toEqual([
+      { notApplicable: true, reason },
+      { notApplicable: false },
+    ]);
+  });
+
+  it("refuses notApplicable with a value, or without a reason, without calling the API", async () => {
+    const { tool, calls } = fieldsTool();
+    const both = await tool.handler({
+      action: "update",
+      args: { id: "p1", fieldKey: "weight", value: 3, notApplicable: true, reason: "x".repeat(12) },
+    });
+    const noReason = await tool.handler({
+      action: "update",
+      args: { id: "p1", fieldKey: "weight", notApplicable: true },
+    });
+    expect(both.isError).toBe(true);
+    expect(noReason.isError).toBe(true);
     expect(calls).toHaveLength(0);
   });
 

@@ -314,9 +314,13 @@ export function buildSupplierTools(
       name: "submit_answers",
       title: "Submit answers for review",
       description:
-        "Send answers to the requester. They go to a human review, not straight into the product passport. Only requested fields are stored. You may call it again until the requester reviews it: each call merges with the earlier answers (a field sent again replaces its value; fields left out keep theirs). An answer cannot be withdrawn, only changed. Submit only values found in the supplier's own records or documents, never estimates or guesses; leave a field out when you do not know it. Confirm with the user before submitting, because the answers are sent to another company.",
+        "Send answers to the requester. They go to a human review, not straight into the product passport. Only requested fields are stored. You may call it again until the requester reviews it: each call merges with the earlier answers (a field sent again replaces its value; fields left out keep theirs). An answer cannot be withdrawn, only changed. Submit only values found in the supplier's own records or documents, never estimates or guesses; leave a field out when you do not know it. When the supplier's records show a field does not apply to the product, send it in notApplicable with the reason instead of a value. Confirm with the user before submitting, because the answers are sent to another company.",
       inputSchema: {
         fieldValues: z.record(z.string(), z.unknown()).describe("Field key → value."),
+        notApplicable: z
+          .record(z.string(), z.string().min(10).max(500))
+          .optional()
+          .describe("Field key → why it does not apply to the product (10–500 characters)."),
         evidence: z
           .record(z.string(), evidenceSchema)
           .optional()
@@ -339,6 +343,7 @@ export function buildSupplierTools(
         supplierResult(
           await client.post("/api/supplier/v1/submit", {
             fieldValues: args.fieldValues ?? {},
+            ...(args.notApplicable ? { notApplicable: args.notApplicable } : {}),
             ...(args.evidence ? { evidence: args.evidence } : {}),
             ...(args.notes ? { notes: args.notes } : {}),
             ...(args.documentIds ? { documentIds: args.documentIds } : {}),

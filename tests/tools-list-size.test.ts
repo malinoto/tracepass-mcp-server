@@ -20,8 +20,8 @@ import { createMcpServer } from "../src/server.js";
 import { REFERENCE_DOCS } from "../src/reference.js";
 import { named } from "./helpers.js";
 
-/** Upper bound for the serialised `tools/list` result, in bytes. Was 56348 before the cut; 28000 before get_links / get_model_qr, 28500 before tracepass_access_grants. */
-const BUDGET_BYTES = 31_500;
+/** Upper bound for the serialised `tools/list` result, in bytes. Was 56348 before the cut; 28000 before get_links / get_model_qr, 28500 before tracepass_access_grants, 31500 before a field's notApplicable. */
+const BUDGET_BYTES = 31_800;
 
 async function connect(): Promise<Client> {
   const server = createMcpServer({ baseUrl: "https://example.invalid", apiKey: "tp_test" });

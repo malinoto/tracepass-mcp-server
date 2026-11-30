@@ -409,6 +409,12 @@
         "manual",
         "ai_suggested"
        ]
+      },
+      "notApplicable": {
+       "type": "boolean"
+      },
+      "reason": {
+       "type": "string"
       }
      }
     }
