@@ -15,7 +15,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createMcpServer } from "../dist/server.js";
 
-const BUDGET_BYTES = 28_000; // keep equal to tests/tools-list-size.test.ts
+const BUDGET_BYTES = 31_800; // keep equal to tests/tools-list-size.test.ts
 
 const server = createMcpServer({ baseUrl: "https://example.invalid", apiKey: "tp_measure" });
 const client = new Client({ name: "measure-tools", version: "0.0.0" });

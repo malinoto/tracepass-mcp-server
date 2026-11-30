@@ -19,6 +19,9 @@ export interface ReferenceDoc {
 
 const PASSPORTS = `# tracepass_passports — reference
 
+## Addressing a passport
+An action that reads or changes one passport takes its \`id\` or its \`serial\`, not both. A serial is unique only within a GTIN: when the account holds the same serial under two GTINs, a serial-only call answers 409 ambiguous_serial, and \`gtin\` picks one. The same addressing works in tracepass_passport_fields update, tracepass_epcis export and tracepass_passport_lifecycle suspend / archive. The older \`*_by_serial\` action names (get_by_serial, get_qr_by_serial, …) are still accepted and run the base action.
+
 ## Identifier schemes (EN 18219)
 Passports are identified by one of five schemes. Battery passports (Battery Regulation Art. 77(3)) accept ONLY gs1 and iso15459.
 - gs1 — { scheme:"gs1", gtin, serialNumber } — GS1 GTIN + serial; gtin is 8/12/13/14 digits, stored as GTIN-14.
@@ -45,7 +48,7 @@ The server derives batteryStatus from the triggers and links your own predecesso
 symbology=datamatrix renders an ISO/IEC 16022 Data Matrix instead of a QR (EN 18220 permits both; same passport URL).
 
 ## Snapshots (EN 18221 change archive)
-A snapshot is written on publish and after every change to a non-draft passport. list_snapshots returns, newest first, per snapshot: id, version, reason (published|field_edit|status_change|baseline|…), actor (when known), snapshotAt, contentHash, hashValid (re-verified on every read), restorable, fieldCount. With \`at\` it returns the single snapshot valid at that instant (full record plus validFrom/validUntil), which answers "what did this passport say on date D"; 404 before the first snapshot. get_snapshot returns the complete JSON-LD the passport asserted at that time, plus hash and hashValid. Both count 1 against the daily read budget.
+A snapshot is written on publish and after every change to a non-draft passport. list_snapshots returns, newest first, per snapshot: id, version, reason (published|field_edit|status_change|baseline|…), actor (when known), snapshotAt, contentHash, hashValid (re-verified on every read), restorable, fieldCount. With \`at\` it returns the single snapshot valid at that instant (full record plus validFrom/validUntil), which answers "what did this passport say on date D"; 404 before the first snapshot. get_snapshot returns the complete JSON-LD the passport asserted at that time, plus hash and hashValid. Entries form a hash chain: each carries contentHash, hashMethod (jcs-sha256 = RFC 8785 canonical JSON + SHA-256; older entries: sorted-json-sha256) and previousHash, and the list adds chainLink per entry plus a verdict on the whole chain. Both count 1 against the daily read budget.
 
 ## Condition flags
 Reviewer-approved yes/no facts gating conditional legal duties. Battery flags: hasBMS, rechargeable, externalStorageOnly, isStationaryBess. Keys must be registered for the passport category. An approved flag makes specific fields required — a missing gated field is a hard publish block (conditional_missing). Writes are approved and audited; Idempotency-Key is supported.
@@ -122,7 +125,7 @@ export const REFERENCE_DOCS: readonly ReferenceDoc[] = [
     slug: "passports",
     title: "tracepass_passports reference",
     description:
-      "Identifier scheme shapes, EU DPP Registry action detail and refusal codes, lineage, snapshots, condition flags and measurements for tracepass_passports.",
+      "Addressing by id or serial, identifier scheme shapes, EU DPP Registry action detail and refusal codes, lineage, snapshots, condition flags and measurements for tracepass_passports.",
     text: PASSPORTS,
   },
   {

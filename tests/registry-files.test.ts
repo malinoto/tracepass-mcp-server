@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,4 +24,40 @@ describe("registry files", () => {
       expect(text.length).toBeLessThanOrEqual(100);
     });
   }
+});
+
+/**
+ * Scanners that read the npm package rather than the repository (Canopii) score a
+ * security policy only when the tarball carries one, so the package ships it.
+ */
+describe("npm package contents", () => {
+  it("ships SECURITY.md next to README and LICENSE", () => {
+    const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    const [pack] = JSON.parse(out) as { files: { path: string }[] }[];
+    const paths = (pack?.files ?? []).map((f) => f.path);
+    expect(paths).toEqual(expect.arrayContaining(["SECURITY.md", "README.md", "LICENSE"]));
+  });
+});
+
+/**
+ * mcppedia does not call the server: it extracts the tool list from the first
+ * 8,000 characters of the README, as `` `name` - description `` lines, and scores
+ * from that. A tool whose line starts past the window, or is cut by it, is missing
+ * from the listing.
+ */
+describe("README tool list for README-parsing directories", () => {
+  it("names every main tool as a `name` - description line within the first 8000 characters", async () => {
+    const { buildTools } = await import("../src/tools.js");
+    const { TracePassClient } = await import("../src/api-client.js");
+    const window = readFileSync(join(root, "README.md"), "utf8").slice(0, 8000);
+    const tools = buildTools(
+      new TracePassClient({ baseUrl: "https://example.invalid", apiKey: "tp_x" }),
+    );
+    for (const t of tools) {
+      expect(window, t.name).toMatch(new RegExp(`\`${t.name}\` - [^\\n]+\\n`));
+    }
+  });
 });

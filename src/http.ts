@@ -43,6 +43,14 @@
  *   MCP_BATCH_LIMIT           (optional) — maximum JSON-RPC messages per batch
  *                             request, default 10. Oversized batches are rejected
  *                             with 400 batch_too_large.
+ *   MCP_ALLOWED_ORIGINS       (optional) — comma-separated origins a browser page
+ *                             may call the MCP endpoints from, on top of the
+ *                             TracePass origins. A request with a foreign Origin
+ *                             is refused with 403 forbidden_origin; one with no
+ *                             Origin (server-side clients) is unaffected.
+ *   MCP_ALLOWED_HOSTS         (optional) — comma-separated Host values the MCP
+ *                             endpoints answer to (with the port when not the
+ *                             default). Unset, the Host is not checked.
  */
 
 import type { ReadableStreamReadResult } from "node:stream/web";
@@ -85,6 +93,76 @@ const BODY_LIMIT_BYTES = Number(process.env.MCP_BODY_LIMIT_BYTES) || 1_048_576; 
  *  it.
  */
 const BATCH_LIMIT = Number(process.env.MCP_BATCH_LIMIT) || 10;
+
+/**
+ * A comma-separated env variable as a list, blanks dropped.
+ * @param name the variable name
+ * @returns the listed values
+ */
+function envList(name: string): string[] {
+  return (envText(name) ?? "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => v !== "");
+}
+
+/**
+ * The origin (scheme + host + port) of a URL, or undefined when it is not one.
+ * @param url the URL
+ * @returns the origin, or undefined
+ */
+function originOf(url: string): string | undefined {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Origins a browser page may call the MCP endpoints from. The MCP spec (Streamable
+ * HTTP) requires a server to validate `Origin`, against DNS rebinding. A request
+ * with no `Origin` header, which is every server-side MCP client, is unaffected.
+ * More origins: `MCP_ALLOWED_ORIGINS`, comma-separated.
+ */
+const ALLOWED_ORIGINS: ReadonlySet<string> = new Set(
+  [
+    "https://ai.tracepass.eu",
+    "https://www.tracepass.eu",
+    originOf(PUBLIC_AUTH_SERVER_URL),
+    ...envList("MCP_ALLOWED_ORIGINS"),
+  ].filter((o): o is string => o !== undefined),
+);
+
+/**
+ * `Host` values the MCP endpoints answer to (`MCP_ALLOWED_HOSTS`, comma-separated,
+ * with the port when it is not the default). Unset, the host is not checked, so a
+ * local stack reached by a container name keeps working.
+ */
+const ALLOWED_HOSTS: ReadonlySet<string> = new Set(envList("MCP_ALLOWED_HOSTS"));
+
+/**
+ * Why a request to an MCP endpoint is refused for its `Origin` or `Host`, if it is.
+ * @param headers the request's `origin` and `host` headers
+ * @param headers.origin the `Origin` header, if any
+ * @param headers.host the `Host` header, if any
+ * @param allowedOrigins origins a browser page may call from
+ * @param allowedHosts hosts the endpoint answers to; empty skips the check
+ * @returns the refusal message, or undefined when the request may proceed
+ */
+export function originHostRefusal(
+  headers: { origin?: string; host?: string },
+  allowedOrigins: ReadonlySet<string>,
+  allowedHosts: ReadonlySet<string>,
+): string | undefined {
+  if (headers.origin !== undefined && !allowedOrigins.has(headers.origin)) {
+    return `Origin ${headers.origin} may not call this MCP endpoint.`;
+  }
+  if (allowedHosts.size > 0 && !allowedHosts.has(headers.host ?? "")) {
+    return `This MCP endpoint does not answer to host ${headers.host ?? "(none)"}.`;
+  }
+  return undefined;
+}
 
 /** The MCP endpoint path. `/mcp` is the conventional path. */
 const MCP_PATH = "/mcp";
@@ -666,6 +744,21 @@ async function handleRequestAsync(req: IncomingMessage, res: ServerResponse): Pr
     if (url.split("?")[0] === GLAMA_CLAIM_PATH) {
       sendJson(res, 200, GLAMA_CLAIM);
       return;
+    }
+
+    // DNS-rebinding guard on the three MCP endpoints (the discovery documents
+    // above stay readable from anywhere).
+    const path = url.split("?")[0] ?? "";
+    if (path === MCP_PATH || path === COMPLIANCE_MCP_PATH || matchSupplierPath(path)) {
+      const refusal = originHostRefusal(
+        { origin: req.headers.origin, host: req.headers.host },
+        ALLOWED_ORIGINS,
+        ALLOWED_HOSTS,
+      );
+      if (refusal !== undefined) {
+        sendJson(res, 403, { error: "forbidden_origin", message: refusal });
+        return;
+      }
     }
 
     // The supplier endpoint. Deliberately NO auth gate and NO

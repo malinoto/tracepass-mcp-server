@@ -7,6 +7,7 @@ import { createSupplierMcpServer } from "../src/supplier-server.js";
 import { createComplianceMcpServer } from "../src/compliance-server.js";
 import { buildTools } from "../src/tools.js";
 import type { TracePassClient } from "../src/api-client.js";
+import { actionsOf } from "./helpers.js";
 
 /**
  * AI-client directories (Claude connectors, OpenAI) review a tool by its
@@ -69,8 +70,6 @@ const DESTRUCTIVE = /^(update|archive|suspend|set|remove)/;
 
 describe("main /mcp server — hints match the action enums", () => {
   const tools = buildTools({} as TracePassClient);
-  const actionsOf = (t: (typeof tools)[number]) =>
-    (t.inputSchema.action as unknown as { options: string[] }).options;
 
   it.each(tools.map((t) => [t.name, t] as const))("%s", (_, tool) => {
     const actions = actionsOf(tool);

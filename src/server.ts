@@ -14,7 +14,7 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TracePassClient } from "./api-client.js";
-import { buildTools, SegError } from "./tools.js";
+import { buildTools, publishedInputSchema, SegError } from "./tools.js";
 import { registerResources } from "./resources.js";
 import { registerPrompts } from "./prompts.js";
 import { errorResult } from "./result.js";
@@ -116,7 +116,7 @@ export function createMcpServer(config: CreateMcpServerConfig): McpServer {
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema: publishedInputSchema(tool.inputSchema),
         outputSchema: tool.outputSchema,
         annotations: tool.annotations,
       },

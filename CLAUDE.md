@@ -103,6 +103,16 @@ credential; only methods whose handlers hit the v1 API (`tools/call`,
   re-break catalog discovery. Expected live behaviour: anon `tools/list` → the full
   tool list, `tools/call` → 401.
 
+**Origin / Host guard (DNS rebinding) on the three MCP endpoints** (`/mcp`,
+`/compliance/mcp`, `/supplier/mcp…`), in `originHostRefusal()`: a request whose `Origin`
+is not a TracePass origin (or in `MCP_ALLOWED_ORIGINS`) gets 403 `forbidden_origin`; a
+request with no `Origin`, which is every server-side MCP client, passes. The `Host` is
+checked only when `MCP_ALLOWED_HOSTS` is set, so a local stack reached by a container
+name keeps working; production lists the public host and the container names an
+internal caller uses. The SDK's own `enableDnsRebindingProtection` options are
+deprecated in favour of middleware, so they are not used. The discovery documents
+(`/.well-known/...`) are not guarded.
+
 **mcppedia is a SEPARATE case — it does NOT introspect the live server; it parses
 the GitHub README.** Its `bots/extract-schemas.ts` feeds the README to Claude
 Haiku (regex fallback if that fails) and writes the result to a `servers.tools` DB
@@ -113,7 +123,8 @@ lines (Haiku's format and the regex fallback) **within the first 8000 chars** of
 `README.md` — the extractor only reads `readme.slice(0, 8000)`. Keep that block
 early and don't let README growth push it past 8000 bytes. mcppedia re-extracts
 rows whose `tools` column is `[]` daily, so a parseable README self-heals the
-score on the next run; no maintainer action needed. (Their `refresh-score`
+score on the next run; no maintainer action needed. `tests/registry-files.test.ts`
+fails when a main tool's line is not inside the window. (Their `refresh-score`
 endpoint is maintainer-gated AND only recomputes from the stored column — it
 won't re-extract, so it can't fix this either.)
 
@@ -135,6 +146,18 @@ negligible. Don't "optimize" this into direct lib calls.
   the specific per-action Zod schema (`ACTION_SCHEMAS`). When adding an endpoint,
   add an action to the right resource tool — don't add a new flat tool unless it's
   genuinely a new resource.
+- **One action per operation, addressed by `id` or `serial`.** An action on one passport
+  takes `id` or `serial` (+ `gtin` on 409 ambiguous_serial) through `byRef()` /
+  `passportPath()`; don't add a `*_by_serial` twin. The retired `*_by_serial` names live
+  in the per-tool `*_ALIASES` tables: `actionEnum()` maps them before the SDK validates
+  (so they stay out of the published enum) and the handler maps them again through
+  `canonicalAction()` (for a direct caller). `tests/published-schema.test.ts` proves both.
+- **The published input schema is built by `publishedInputSchema()`**, not passed raw:
+  strict at the top level and in `args` (`additionalProperties: false`; an unknown key
+  is refused, not dropped), with `action` and `args` described. Catalogues count only
+  those two top-level parameters when they score parameter descriptions. Every tool
+  description ends with one `Example: action '…', args { … }` line, written with single
+  quotes: a `"` costs two bytes once the description is JSON-escaped.
 - **`tools/list` is read into the model's context every conversation: keep it small.**
   `npm run measure:tools` prints bytes per tool (`-- --check` fails over budget);
   `tests/tools-list-size.test.ts` holds a size budget and a description-free contract

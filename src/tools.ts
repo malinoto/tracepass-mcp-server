@@ -1,9 +1,9 @@
 /**
  * MCP tool definitions for the TracePass v1 API.
  *
- * The v1 surface has ~23 endpoints. Exposing 23 flat MCP tools would
- * swamp the model's tool list and slow tool selection. Instead the
- * surface is grouped into eight resource tools, each taking:
+ * Exposing every v1 endpoint as a flat MCP tool would swamp the model's
+ * tool list and slow tool selection. Instead the surface is grouped into
+ * resource tools, each taking:
  *   - `action` — a required enum naming the operation;
  *   - `args`   — an object whose required shape DEPENDS on `action`.
  *
@@ -51,7 +51,7 @@ export interface McpToolDefinition {
   name: string;
   title: string;
   description: string;
-  inputSchema: z.ZodRawShape;
+  inputSchema: Record<string, z.ZodType>;
   /**
    * Declared shape of the tool's structured result, so MCP clients (and
    *  catalogues like Smithery) can validate + display the output. The tools
@@ -60,6 +60,29 @@ export interface McpToolDefinition {
   outputSchema: z.ZodRawShape;
   annotations: ToolAnnotations;
   handler: (args: Record<string, unknown>) => Promise<ToolResult>;
+}
+
+/** What every tool's `action` parameter is, unless the tool describes it itself. */
+const ACTION_PARAM_DOC = "One of the Actions in the description.";
+/** What every tool's `args` parameter is. */
+const ARGS_PARAM_DOC = "The action's {…} arguments.";
+
+/**
+ * The input schema a tool publishes: its `action` + `args` shape, strict (an
+ * unknown top-level key is refused, and the schema says `additionalProperties:
+ * false`), with both parameters described. Catalogues score a tool on how many
+ * of its parameters carry a description, and a tool's own wording for `action`
+ * (lifecycle's confirmation warning) is kept.
+ * @param shape - the tool's `inputSchema`
+ * @returns the schema to register
+ */
+export function publishedInputSchema(shape: Record<string, z.ZodType>): z.ZodObject {
+  const { action, args, ...rest } = shape;
+  return z.strictObject({
+    ...rest,
+    ...(action ? { action: action.describe(action.description ?? ACTION_PARAM_DOC) } : {}),
+    ...(args ? { args: args.describe(args.description ?? ARGS_PARAM_DOC) } : {}),
+  });
 }
 
 /**
@@ -482,6 +505,109 @@ function grantResult(res: { status: number; ok: boolean; body: unknown }): ToolR
 const GRANT_TOKEN_NOTICE =
   "The `token` above (pa_…) is shown ONCE and cannot be retrieved again. Hand it to the recipient and do not repeat it in your answer, store it or log it. If it is lost, revoke this grant and create a new one.";
 
+/**
+ * One passport, addressed by its `id` or by its `serial`. A serial is unique only
+ * within a GTIN, so a serial shared by two GTINs answers 409 ambiguous_serial and
+ * `gtin` picks one; `gtin` is ignored with `id`.
+ */
+const PASSPORT_REF = {
+  id: z.string().min(1).optional(),
+  serial: z.string().min(1).optional(),
+  gtin: z.string().optional(),
+};
+
+/**
+ * Exactly one of `id` and `serial` addresses the passport.
+ * @param v - the parsed args (`id` and `serial` are read)
+ * @param ctx - the refinement context
+ */
+function refRefine(v: Record<string, unknown>, ctx: z.RefinementCtx): void {
+  if ((v.id === undefined) === (v.serial === undefined)) {
+    ctx.addIssue({ code: "custom", path: ["id"], message: "pass exactly one of id or serial" });
+  }
+}
+
+/**
+ * A per-action schema whose passport is addressed by `id` or `serial` (+ `gtin`).
+ * @param shape - the action's other args
+ * @returns the object schema with the address keys and the one-of check
+ */
+function byRef<S extends z.ZodRawShape>(shape: S) {
+  return z.object({ ...PASSPORT_REF, ...shape }).superRefine(refRefine);
+}
+
+/**
+ * The v1 path of one passport: `/passports/{id}` or `/passports/by-serial/{serial}`.
+ * @param p - the parsed address
+ * @param p.id - the passport id
+ * @param p.serial - the serial, when addressed by serial
+ * @param suffix - the sub-resource path after the passport, e.g. "/qr"
+ * @returns the path, without a query string
+ */
+function passportPath(p: { id?: string; serial?: string }, suffix = ""): string {
+  return p.serial !== undefined
+    ? `/api/v1/passports/by-serial/${seg(p.serial)}${suffix}`
+    : `/api/v1/passports/${seg(p.id ?? "")}${suffix}`;
+}
+
+/**
+ * The `gtin` query value: sent only with a serial address.
+ * @param p - the parsed address
+ * @param p.serial - the serial, when addressed by serial
+ * @param p.gtin - the disambiguating GTIN
+ * @returns the GTIN, or undefined
+ */
+function refGtin(p: { serial?: string; gtin?: string }): string | undefined {
+  return p.serial !== undefined ? p.gtin : undefined;
+}
+
+/**
+ * Retired `*_by_serial` action names, per tool, mapped to the base action that now
+ * takes `serial` as well as `id`. They keep working for an existing caller; the
+ * published enum lists only the base actions.
+ */
+const PASSPORT_ALIASES = {
+  get_by_serial: "get",
+  get_condition_flags_by_serial: "get_condition_flags",
+  set_condition_flags_by_serial: "set_condition_flags",
+  capture_measurements_by_serial: "capture_measurements",
+  list_measurements_by_serial: "list_measurements",
+  latest_measurements_by_serial: "latest_measurements",
+  get_qr_by_serial: "get_qr",
+} as const;
+const FIELD_ALIASES = { update_by_serial: "update" } as const;
+const EPCIS_ALIASES = { export_by_serial: "export" } as const;
+const LIFECYCLE_ALIASES = { suspend_by_serial: "suspend", archive_by_serial: "archive" } as const;
+
+/**
+ * The action a call names, with a retired alias mapped to its base action. Used by
+ * the published enum (before validation) and by the handler (for a direct caller).
+ * @param v - the `action` value as sent
+ * @param aliases - retired name to base action
+ * @returns the action name
+ */
+function canonicalAction(v: unknown, aliases: Readonly<Record<string, string>>): string {
+  const s = typeof v === "string" ? v : String(v);
+  return Object.hasOwn(aliases, s) ? (aliases[s] ?? s) : s;
+}
+
+/**
+ * The action enum a tool publishes: only the base actions, with the tool's
+ * retired aliases mapped before validation.
+ * @param actions - the published actions
+ * @param aliases - retired name to the action it now maps to
+ * @returns the action schema
+ */
+function actionEnum<const A extends readonly [string, ...string[]]>(
+  actions: A,
+  aliases: Readonly<Record<string, A[number]>> = {},
+) {
+  return z.preprocess(
+    (v) => (typeof v === "string" ? canonicalAction(v, aliases) : v),
+    z.enum(actions),
+  );
+}
+
 const SCHEMAS = {
   productList: z.object({
     page: z.number().int().positive().optional(),
@@ -551,13 +677,7 @@ const SCHEMAS = {
     status: z.string().optional(),
     search: z.string().optional(),
   }),
-  passportGet: z.object({
-    id: z.string().min(1),
-    format: z.enum(["summary", "full"]).optional(),
-    lang: z.string().optional(),
-  }),
-  passportGetBySerial: z.object({
-    serial: z.string().min(1),
+  passportGet: byRef({
     format: z.enum(["summary", "full"]).optional(),
     lang: z.string().optional(),
   }),
@@ -580,23 +700,8 @@ const SCHEMAS = {
       },
     ),
   passportId: z.object({ id: z.string().min(1) }),
-  // By-serial addressing. `gtin` is the optional disambiguator: a serial is
-  // unique only WITHIN a GTIN, so if the same serial exists under two GTINs in
-  // the account, a serial-only call returns 409 ambiguous_serial — pass `gtin`
-  // (or use the by-id action) to resolve exactly.
-  passportSerial: z.object({
-    serial: z.string().min(1),
-    gtin: z.string().optional(),
-  }),
-  passportArchive: z.object({
-    id: z.string().min(1),
-    reason: ARCHIVE_REASON.optional(),
-  }),
-  passportArchiveBySerial: z.object({
-    serial: z.string().min(1),
-    gtin: z.string().optional(),
-    reason: ARCHIVE_REASON.optional(),
-  }),
+  passportRef: byRef({}),
+  passportArchive: byRef({ reason: ARCHIVE_REASON.optional() }),
   // ── EU DPP Registry (the operator submits on the Registry website) ──
   // The upload file holds at most 100 passports; the platform refuses more.
   registryUploadFile: z.object({
@@ -622,16 +727,9 @@ const SCHEMAS = {
     environment: z.enum(["production", "acceptance"]),
   }),
 
-  passportQr: z.object({
-    id: z.string().min(1),
+  passportQr: byRef({
     format: z.enum(["svg", "png"]).optional(),
     symbology: z.enum(["qr", "datamatrix"]).optional(),
-  }),
-  passportQrBySerial: z.object({
-    serial: z.string().min(1),
-    format: z.enum(["svg", "png"]).optional(),
-    symbology: z.enum(["qr", "datamatrix"]).optional(),
-    gtin: z.string().optional(),
   }),
 
   grantList: z.object({
@@ -665,27 +763,13 @@ const SCHEMAS = {
     expiresInDays: GRANT_EXPIRES.optional(),
   }),
 
-  fieldUpdate: z
-    .object({
-      id: z.string().min(1),
-      fieldKey: z.string().min(1),
-      value: FIELD_VALUE,
-      source: FIELD_SOURCE.optional(),
-      notApplicable: z.boolean().optional(),
-      reason: z.string().min(10).max(500).optional(),
-    })
-    .superRefine(fieldWriteRefine),
-  fieldUpdateBySerial: z
-    .object({
-      serial: z.string().min(1),
-      fieldKey: z.string().min(1),
-      value: FIELD_VALUE,
-      gtin: z.string().optional(),
-      source: FIELD_SOURCE.optional(),
-      notApplicable: z.boolean().optional(),
-      reason: z.string().min(10).max(500).optional(),
-    })
-    .superRefine(fieldWriteRefine),
+  fieldUpdate: byRef({
+    fieldKey: z.string().min(1),
+    value: FIELD_VALUE,
+    source: FIELD_SOURCE.optional(),
+    notApplicable: z.boolean().optional(),
+    reason: z.string().min(10).max(500).optional(),
+  }).superRefine(fieldWriteRefine),
 
   partySet: z.object({
     id: z.string().min(1),
@@ -714,59 +798,24 @@ const SCHEMAS = {
     snapshotId: z.string().min(1),
   }),
 
-  conditionFlagsGet: z.object({ id: z.string().min(1) }),
-  conditionFlagsGetBySerial: z.object({
-    serial: z.string().min(1),
-    gtin: z.string().optional(),
-  }),
   // PATCH body: each key maps to true/false (set) or null (clear).
-  conditionFlagsSet: z.object({
-    id: z.string().min(1),
+  conditionFlagsSet: byRef({
     flags: z
       .record(z.string(), z.union([z.boolean(), z.null()]))
       .describe(
         "Record<flagKey, boolean|null>. Valid keys are category-specific (battery: hasBMS, rechargeable, externalStorageOnly, isStationaryBess). null clears the flag.",
       ),
   }),
-  conditionFlagsSetBySerial: z.object({
-    serial: z.string().min(1),
-    gtin: z.string().optional(),
-    flags: z
-      .record(z.string(), z.union([z.boolean(), z.null()]))
-      .describe("Record<flagKey, boolean|null>. null clears the flag."),
-  }),
 
-  measurementsCapture: z.object({
-    id: z.string().min(1),
+  measurementsCapture: byRef({
     measurements: z.array(measurementSchema).min(1).max(500),
   }),
-  measurementsCaptureBySerial: z.object({
-    serial: z.string().min(1),
-    gtin: z.string().optional(),
-    measurements: z.array(measurementSchema).min(1).max(500),
-  }),
-  measurementsList: z.object({
-    id: z.string().min(1),
+  measurementsList: byRef({
     fieldKey: z.string().optional(),
     from: z.string().optional(),
     to: z.string().optional(),
     limit: z.number().int().min(1).max(200).optional(),
     cursor: z.string().optional(),
-  }),
-  measurementsListBySerial: z.object({
-    serial: z.string().min(1),
-    gtin: z.string().optional(),
-    fieldKey: z.string().optional(),
-    from: z.string().optional(),
-    to: z.string().optional(),
-    limit: z.number().int().min(1).max(200).optional(),
-    cursor: z.string().optional(),
-  }),
-
-  epcisExport: z.object({ id: z.string().min(1) }),
-  epcisExportBySerial: z.object({
-    serial: z.string().min(1),
-    gtin: z.string().optional(),
   }),
   epcisCapture: z.object({ events: z.unknown() }),
   epcisCaptureJob: z.object({ jobId: z.string().min(1) }),
@@ -856,7 +905,7 @@ const SCHEMAS = {
 } as const;
 
 /**
- * Build the 8 grouped tools, bound to a TracePass API client.
+ * Build the grouped resource tools, bound to a TracePass API client.
  * @param client API client carrying the caller credential
  * @returns the tool definitions
  */
@@ -867,7 +916,8 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     title: "TracePass products",
     description:
       "Manage the TracePass product catalogue. A product is the catalogue layer — one product can have many passports (one per serialised unit). Products are not billable on their own. Archive is in tracepass_passport_lifecycle.\n\n" +
-      "Actions (pass via `action`; `{…}` is the `args` object):\n- list — { page?, limit? (≤100), category?, status?, search? }. Read-only.\n- get — { id }. Read-only.\n- create — { name, model, category, description? }. `category` is one of the 13 DPP categories (tracepass_templates list).\n- update — { id, name?, model?, description? }; at least one field.\n- get_links — { id, format? (json|csv), limit? (≤5000), cursor? (json: prior nextCursor) }. Every PUBLISHED passport's serial, passportUrl, status (json adds qrApiUrl, needs your API credentials) plus the model page URL, for a dealer asking for passport links.\n- get_model_qr — { id, format? (svg|png), gtin? (14 digits) }. QR of the model page. 404 model_not_found; 400 gtin_required (several GTINs) or invalid_gtin.\n- create_batch — { products: [ { name, model, category, description? }, … ] }, up to 100. Partial-success: per-item status, so some can be created while others error. The batch consumes N writes upfront; if that would exceed the daily cap NOTHING is created (429).",
+      "Actions:\n- list — { page?, limit? (≤100), category?, status?, search? }. Read-only.\n- get — { id }. Read-only.\n- create — { name, model, category, description? }. `category` is one of the 13 DPP categories (tracepass_templates list).\n- update — { id, name?, model?, description? }; at least one field.\n- get_links — { id, format? (json|csv), limit? (≤5000), cursor? (json: prior nextCursor) }. Every PUBLISHED passport's serial, passportUrl, status (json adds qrApiUrl, needs your API credentials) plus the model page URL, for a dealer asking for passport links.\n- get_model_qr — { id, format? (svg|png), gtin? (14 digits) }. QR of the model page. 404 model_not_found; 400 gtin_required (several GTINs) or invalid_gtin.\n- create_batch — { products: [ { name, model, category, description? }, … ] }, up to 100. Partial-success: per-item status, so some can be created while others error. The batch consumes N writes upfront; if that would exceed the daily cap NOTHING is created (429).\n" +
+      "Example: action 'create', args { name: 'PowerCell 48V', model: 'PC-48-20', category: 'battery' }",
     inputSchema: {
       action: z.enum([
         "list",
@@ -883,7 +933,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           id: z.string().optional(),
           name: z.string().optional(),
           model: z.string().optional(),
-          category: z.string().optional().describe("One of the 13 DPP categories."),
+          category: z.string().optional(),
           description: z.string().optional(),
           page: z.number().optional(),
           limit: z.number().optional(),
@@ -895,6 +945,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           products: z.array(z.record(z.string(), z.unknown())).optional(),
         })
         .partial()
+        .strict()
         .optional(),
     },
     outputSchema: API_OUTPUT_SCHEMA,
@@ -967,37 +1018,33 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     name: "tracepass_passports",
     title: "TracePass passports",
     description:
-      "Manage Digital Product Passports — create, read, run compliance checks. Archive, suspend, place on market and record_registration are in tracepass_passport_lifecycle.\n\n" +
-      "IMPORTANT: `create` makes a DRAFT passport: no plan DPP slot, never billed. The slot, and any overage past the plan cap, is taken when it is published in the TracePass dashboard, not through this tool. Each create counts against the daily write budget.\n\n" +
-      "EU DPP REGISTRY (battery): the operator registers a passport itself, on the Registry website under its own EU Login. TracePass prepares what it submits and records what it reports; it never submits to the Registry and never verifies the outcome. The acceptance environment has no legal effect; production is recorded with record_registration (tracepass_passport_lifecycle). Paid plan; an OAuth app must act for an admin or owner.\n\n" +
-      "Identifier schemes (EN 18219): gs1 | iso15459 | iec61406 | did | doi; batteries accept ONLY gs1 and iso15459. Shapes, lineage, snapshots, measurements, refusal codes: resource tracepass://reference/passports.\n\n" +
-      "Actions (pass via `action`; `{…}` is the `args` object). Read-only unless marked WRITE. A *_by_serial action takes { serial, gtin? } instead of `id` (on 409 ambiguous_serial pass `gtin`).\n- list — { page?, limit? (≤100), productId?, status?, search? }. status ∈ draft|in_review|approved|published|suspended|expired|archived.\n- get, get_by_serial — { id, format? (summary|full), lang? }.\n- compliance — { id }. compliant | compliant_with_warnings | incomplete, with regulation-cited findings and byRegulation[]. A regulation absent from byRegulation raised no finding, which is not the same as passed.\n- registry_readiness — { id }. Battery only. { ready, findings[] }: the Registry's FORMAL pre-submission check, not the compliance verdict.\n- prepare_registry_upi — { id }. WRITE, battery, published only. { upi, preparedAt } for the operator to paste into the Registry form. Submits nothing.\n- prepare_registry_upload_file — { passportIds (1–100) }. WRITE, battery. { xml, filename, included, excluded }: the operator uploads `xml` on the Registry website; TracePass does not. 1 write per included passport.\n- record_acceptance_test — { id, result: passed|failed, errorCode? }. WRITE, battery, published only. Records what the operator reports from the ACCEPTANCE environment: no legal effect, not verified. Undo: undo_registration (acceptance).\n- create — { productId, identifier?, gtin?, serialNumber?, lineage? }. Draft, not billed. identifier preferred, or legacy gtin + serialNumber. Battery: only gs1/iso15459, else 400. Duplicate: 409. lineage (battery): a repurposed, remanufactured or reused battery needs a NEW passport linked to the original(s) (Art. 77(7)); immutable after create.\n- get_qr, get_qr_by_serial — { id, format? (svg|png), symbology? (qr|datamatrix) }. One passport's QR; the bare GTIN URL is the product's model page (see products get_links).\n- list_snapshots — { id, page?, limit?, at? (ISO 8601) }; get_snapshot — { id, snapshotId }. EN 18221 change archive (`at` = the snapshot valid then). Entries carry contentHash, hashMethod (jcs-sha256 = RFC 8785 + SHA-256; older: sorted-json-sha256), previousHash and, in the list, chainLink plus a chain verdict. 1 read each.\n- get_condition_flags, _by_serial — { id }. Approved yes/no facts that gate conditional duties; an approved flag can make fields required and block publish. 1 read.\n- set_condition_flags, _by_serial — { id, flags: Record<flagKey, boolean|null> }. WRITE; null clears. WARNING: approving a flag can make fields required and block publishing if empty — fix them before or right after.\n- capture_measurements, _by_serial — { id, measurements: [ { fieldKey, value, measuredAt (ISO 8601), externalId?, unit? } ] (≤500) }. WRITE, battery, published only. Over-life data from the customer's equipment; metered against the monthly measurement allowance, not the write budget.\n- list_measurements, _by_serial — { id, fieldKey?, from?, to?, limit? (≤200), cursor? }; latest_measurements, _by_serial — { id }. Read-only.",
+      "Digital Product Passports: read, create drafts, check compliance, record battery data, prepare EU DPP Registry submissions. Archive, suspend, place on market and record_registration are in tracepass_passport_lifecycle.\n\n" +
+      "Actions. Read-only unless marked WRITE. `id|serial`: address the passport by `id`, or by `serial` (+ `gtin` on 409 ambiguous_serial).\n- list — { page?, limit? (≤100), productId?, status?, search? }. status ∈ draft|in_review|approved|published|suspended|expired|archived.\n- get — { id|serial, format? (summary|full), lang? }.\n- create — { productId, identifier?, gtin?, serialNumber?, lineage? }. WRITE. IMPORTANT: makes a DRAFT passport: no plan DPP slot, never billed; the slot, and any overage past the plan cap, is taken when it is published in the TracePass dashboard. Counts against the daily write budget. identifier preferred, or legacy gtin + serialNumber; batteries accept ONLY gs1 and iso15459, else 400. Duplicate: 409. lineage (battery): a repurposed, remanufactured or reused battery needs a NEW passport linked to the original(s) (Art. 77(7)); immutable after create.\n- compliance — { id }. compliant | compliant_with_warnings | incomplete, with regulation-cited findings and byRegulation[]. A regulation absent from byRegulation raised no finding, which is not the same as passed.\n- get_qr — { id|serial, format? (svg|png), symbology? (qr|datamatrix) }. One unit's QR; the product's model-page QR is products get_model_qr.\n- list_snapshots — { id, page?, limit?, at? (ISO 8601: the snapshot valid then) }; get_snapshot — { id, snapshotId }. EN 18221 change archive, hash-chained.\n- get_condition_flags — { id|serial }. Approved yes/no facts that gate conditional duties.\n- set_condition_flags — { id|serial, flags: Record<flagKey, boolean|null> }. WRITE; null clears. WARNING: approving a flag can make fields required and block publishing if empty — fix them before or right after.\n- capture_measurements — { id|serial, measurements (≤500; measuredAt ISO 8601) }. WRITE, battery, published only; metered against the monthly measurement allowance, not the write budget.\n- list_measurements — { id|serial, fieldKey?, from?, to?, limit? (≤200), cursor? }; latest_measurements — { id|serial }.\n\n" +
+      "EU DPP REGISTRY (battery; paid plan; an OAuth app must act for an admin or owner): the operator registers a passport itself, on the Registry website. TracePass prepares what it submits (here) and records what it reports; it never submits to the Registry and never verifies the outcome. Recording a production registration, and undoing either record, is in tracepass_passport_lifecycle.\n- registry_readiness — { id }. { ready, findings[] }: the Registry's FORMAL pre-submission check, not the compliance verdict.\n- prepare_registry_upi — { id }. WRITE, published only. { upi } to paste into the Registry form. Submits nothing.\n- prepare_registry_upload_file — { passportIds (1–100) }. WRITE. { xml, filename, included, excluded }: the operator uploads `xml`. 1 write per included passport.\n- record_acceptance_test — { id, result: passed|failed, errorCode? }. WRITE, published only. The operator's ACCEPTANCE-environment result: no legal effect, not verified.\n\n" +
+      "Detail, refusal codes: resource tracepass://reference/passports.\n" +
+      "Example: action 'get', args { serial: 'SN-0042', gtin: '09506000134352' }",
     inputSchema: {
-      action: z.enum([
-        "list",
-        "get",
-        "get_by_serial",
-        "compliance",
-        "registry_readiness",
-        "prepare_registry_upi",
-        "prepare_registry_upload_file",
-        "record_acceptance_test",
-        "get_condition_flags",
-        "get_condition_flags_by_serial",
-        "set_condition_flags",
-        "set_condition_flags_by_serial",
-        "capture_measurements",
-        "capture_measurements_by_serial",
-        "list_measurements",
-        "list_measurements_by_serial",
-        "latest_measurements",
-        "latest_measurements_by_serial",
-        "create",
-        "get_qr",
-        "get_qr_by_serial",
-        "list_snapshots",
-        "get_snapshot",
-      ]),
+      action: actionEnum(
+        [
+          "list",
+          "get",
+          "compliance",
+          "registry_readiness",
+          "prepare_registry_upi",
+          "prepare_registry_upload_file",
+          "record_acceptance_test",
+          "get_condition_flags",
+          "set_condition_flags",
+          "capture_measurements",
+          "list_measurements",
+          "latest_measurements",
+          "create",
+          "get_qr",
+          "list_snapshots",
+          "get_snapshot",
+        ],
+        PASSPORT_ALIASES,
+      ),
       args: z
         .object({
           id: z.string().optional(),
@@ -1005,10 +1052,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           result: z.enum(["passed", "failed"]).optional(),
           errorCode: z.string().optional(),
           serial: z.string().optional(),
-          gtin: z
-            .string()
-            .optional()
-            .describe("Legacy GS1 GTIN (create), or the disambiguator for *_by_serial."),
+          gtin: z.string().optional(),
           productId: z.string().optional(),
           identifier: z
             .record(z.string(), z.unknown())
@@ -1018,8 +1062,8 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
             ),
           serialNumber: z.string().optional(),
           lineage: lineageSchema.optional(),
-          format: z.string().optional().describe("summary|full (get); svg|png (get_qr)."),
-          symbology: z.string().optional().describe("qr (default) | datamatrix."),
+          format: z.string().optional(),
+          symbology: z.string().optional(),
           at: z.string().optional(),
           lang: z.string().optional().describe("One of the 24 EU locales (get)."),
           page: z.number().optional(),
@@ -1032,12 +1076,10 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           from: z.string().optional(),
           to: z.string().optional(),
           cursor: z.string().optional(),
-          flags: z
-            .record(z.string(), z.union([z.boolean(), z.null()]))
-            .optional()
-            .describe("flagKey → boolean; null clears."),
+          flags: z.record(z.string(), z.union([z.boolean(), z.null()])).optional(),
         })
         .partial()
+        .strict()
         .optional(),
     },
     outputSchema: API_OUTPUT_SCHEMA,
@@ -1048,7 +1090,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
       openWorldHint: false,
     },
     handler: async (a) => {
-      const action = String(a.action);
+      const action = canonicalAction(a.action, PASSPORT_ALIASES);
       switch (action) {
         case "list": {
           const p = parseArgs(SCHEMAS.passportList, a.args, "tracepass_passports", action);
@@ -1060,16 +1102,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           if (isErr(p)) return p;
           return apiResult(
             await client.get(
-              `/api/v1/passports/${seg(p.id)}${qs({ format: p.format, lang: p.lang })}`,
-            ),
-          );
-        }
-        case "get_by_serial": {
-          const p = parseArgs(SCHEMAS.passportGetBySerial, a.args, "tracepass_passports", action);
-          if (isErr(p)) return p;
-          return apiResult(
-            await client.get(
-              `/api/v1/passports/by-serial/${seg(p.serial)}${qs({ format: p.format, lang: p.lang })}`,
+              `${passportPath(p)}${qs({ format: p.format, lang: p.lang, gtin: refGtin(p) })}`,
             ),
           );
         }
@@ -1126,16 +1159,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           if (isErr(p)) return p;
           return apiResult(
             await client.get(
-              `/api/v1/passports/${seg(p.id)}/qr${qs({ format: p.format, symbology: p.symbology })}`,
-            ),
-          );
-        }
-        case "get_qr_by_serial": {
-          const p = parseArgs(SCHEMAS.passportQrBySerial, a.args, "tracepass_passports", action);
-          if (isErr(p)) return p;
-          return apiResult(
-            await client.get(
-              `/api/v1/passports/by-serial/${seg(p.serial)}/qr${qs({ format: p.format, symbology: p.symbology, gtin: p.gtin })}`,
+              `${passportPath(p, "/qr")}${qs({ format: p.format, symbology: p.symbology, gtin: refGtin(p) })}`,
             ),
           );
         }
@@ -1156,42 +1180,18 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           );
         }
         case "get_condition_flags": {
-          const p = parseArgs(SCHEMAS.conditionFlagsGet, a.args, "tracepass_passports", action);
-          if (isErr(p)) return p;
-          return apiResult(await client.get(`/api/v1/passports/${seg(p.id)}/condition-flags`));
-        }
-        case "get_condition_flags_by_serial": {
-          const p = parseArgs(
-            SCHEMAS.conditionFlagsGetBySerial,
-            a.args,
-            "tracepass_passports",
-            action,
-          );
+          const p = parseArgs(SCHEMAS.passportRef, a.args, "tracepass_passports", action);
           if (isErr(p)) return p;
           return apiResult(
-            await client.get(
-              `/api/v1/passports/by-serial/${seg(p.serial)}/condition-flags${qs({ gtin: p.gtin })}`,
-            ),
+            await client.get(`${passportPath(p, "/condition-flags")}${qs({ gtin: refGtin(p) })}`),
           );
         }
         case "set_condition_flags": {
           const p = parseArgs(SCHEMAS.conditionFlagsSet, a.args, "tracepass_passports", action);
           if (isErr(p)) return p;
           return apiResult(
-            await client.patch(`/api/v1/passports/${seg(p.id)}/condition-flags`, p.flags),
-          );
-        }
-        case "set_condition_flags_by_serial": {
-          const p = parseArgs(
-            SCHEMAS.conditionFlagsSetBySerial,
-            a.args,
-            "tracepass_passports",
-            action,
-          );
-          if (isErr(p)) return p;
-          return apiResult(
             await client.patch(
-              `/api/v1/passports/by-serial/${seg(p.serial)}/condition-flags${qs({ gtin: p.gtin })}`,
+              `${passportPath(p, "/condition-flags")}${qs({ gtin: refGtin(p) })}`,
               p.flags,
             ),
           );
@@ -1200,56 +1200,27 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           const p = parseArgs(SCHEMAS.measurementsCapture, a.args, "tracepass_passports", action);
           if (isErr(p)) return p;
           return apiResult(
-            await client.post(`/api/v1/passports/${seg(p.id)}/measurements`, {
+            await client.post(`${passportPath(p, "/measurements")}${qs({ gtin: refGtin(p) })}`, {
               measurements: p.measurements,
             }),
-          );
-        }
-        case "capture_measurements_by_serial": {
-          const p = parseArgs(
-            SCHEMAS.measurementsCaptureBySerial,
-            a.args,
-            "tracepass_passports",
-            action,
-          );
-          if (isErr(p)) return p;
-          return apiResult(
-            await client.post(
-              `/api/v1/passports/by-serial/${seg(p.serial)}/measurements${qs({ gtin: p.gtin })}`,
-              { measurements: p.measurements },
-            ),
           );
         }
         case "list_measurements": {
           const p = parseArgs(SCHEMAS.measurementsList, a.args, "tracepass_passports", action);
           if (isErr(p)) return p;
-          const { id, ...q } = p;
-          return apiResult(await client.get(`/api/v1/passports/${seg(id)}/measurements${qs(q)}`));
-        }
-        case "list_measurements_by_serial": {
-          const p = parseArgs(
-            SCHEMAS.measurementsListBySerial,
-            a.args,
-            "tracepass_passports",
-            action,
-          );
-          if (isErr(p)) return p;
-          const { serial, ...q } = p;
+          const { id: _id, serial: _serial, gtin: _gtin, ...q } = p;
           return apiResult(
-            await client.get(`/api/v1/passports/by-serial/${seg(serial)}/measurements${qs(q)}`),
+            await client.get(
+              `${passportPath(p, "/measurements")}${qs({ ...q, gtin: refGtin(p) })}`,
+            ),
           );
         }
         case "latest_measurements": {
-          const p = parseArgs(SCHEMAS.passportId, a.args, "tracepass_passports", action);
-          if (isErr(p)) return p;
-          return apiResult(await client.get(`/api/v1/passports/${seg(p.id)}/measurements/latest`));
-        }
-        case "latest_measurements_by_serial": {
-          const p = parseArgs(SCHEMAS.passportSerial, a.args, "tracepass_passports", action);
+          const p = parseArgs(SCHEMAS.passportRef, a.args, "tracepass_passports", action);
           if (isErr(p)) return p;
           return apiResult(
             await client.get(
-              `/api/v1/passports/by-serial/${seg(p.serial)}/measurements/latest${qs({ gtin: p.gtin })}`,
+              `${passportPath(p, "/measurements/latest")}${qs({ gtin: refGtin(p) })}`,
             ),
           );
         }
@@ -1284,10 +1255,11 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     description:
       "Update field values on a Digital Product Passport. Every change is audit-logged with the credential (API key or connected app) and this MCP channel.\n\n" +
       '`source` (optional): omit it or pass "manual" when the user gave you the value or it comes from their own records — written with the user\'s rights (approved for an API key or an admin; sent to review for a connected app acting for an editor). Pass "ai_suggested" when you found or inferred it yourself: it goes to the dashboard review queue for a human, and is refused on fields only the operator may state or that must be measured (e.g. stateOfHealth).\n\n' +
-      "Actions (pass via `action`; `{…}` is the `args` object):\n- update — { id, fieldKey, value, source? }. `value` type matches the field's dataType.\n- update_by_serial — { serial, fieldKey, value, gtin?, source? }. On 409 ambiguous_serial (a serial is unique only WITHIN a GTIN) pass `gtin`.\n\n" +
-      "Field doesn't apply to the product: send `notApplicable: true` + `reason` instead of `value` (refused if required); `false` undoes.",
+      "Actions:\n- update — { id|serial, fieldKey, value, source? }. By `serial`: + `gtin` on 409 ambiguous_serial. `value` type matches the field's dataType.\n\n" +
+      "Field doesn't apply to the product: send `notApplicable: true` + `reason` instead of `value` (refused if required); `false` undoes.\n" +
+      "Example: action 'update', args { serial: 'SN-0042', fieldKey: 'manufacturerName', value: 'Acme Cells GmbH' }",
     inputSchema: {
-      action: z.enum(["update", "update_by_serial"]),
+      action: actionEnum(["update"], FIELD_ALIASES),
       args: z
         .object({
           id: z.string().optional(),
@@ -1295,13 +1267,12 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           gtin: z.string().optional(),
           fieldKey: z.string().optional(),
           value: z.unknown().optional(),
-          source: FIELD_SOURCE.optional().describe(
-            "manual (default) | ai_suggested (goes to human review).",
-          ),
+          source: FIELD_SOURCE.optional(),
           notApplicable: z.boolean().optional(),
           reason: z.string().optional(),
         })
         .partial()
+        .strict()
         .optional(),
     },
     outputSchema: API_OUTPUT_SCHEMA,
@@ -1312,29 +1283,14 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
       openWorldHint: false,
     },
     handler: async (a) => {
-      const action = String(a.action);
+      const action = canonicalAction(a.action, FIELD_ALIASES);
       switch (action) {
         case "update": {
           const p = parseArgs(SCHEMAS.fieldUpdate, a.args, "tracepass_passport_fields", action);
           if (isErr(p)) return p;
           return apiResult(
             await client.patch(
-              `/api/v1/passports/${seg(p.id)}/fields/${seg(p.fieldKey)}`,
-              fieldWriteBody(p),
-            ),
-          );
-        }
-        case "update_by_serial": {
-          const p = parseArgs(
-            SCHEMAS.fieldUpdateBySerial,
-            a.args,
-            "tracepass_passport_fields",
-            action,
-          );
-          if (isErr(p)) return p;
-          return apiResult(
-            await client.patch(
-              `/api/v1/passports/by-serial/${seg(p.serial)}/fields/${seg(p.fieldKey)}${qs({ gtin: p.gtin })}`,
+              `${passportPath(p, `/fields/${seg(p.fieldKey)}`)}${qs({ gtin: refGtin(p) })}`,
               fieldWriteBody(p),
             ),
           );
@@ -1352,8 +1308,9 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     description:
       "Manage the economic-operator parties on a passport (manufacturer, importer, authorisedRepresentative, distributor, recycler, producerResponsibilityOrg). Each carries a legal name and an identifier.\n\n" +
       "A party needs at least one of `gln`, `legacyOperatorId` or `operatorIdentifier` (EN 18219 §6.2–6.5; they must agree if both gln forms are given, else 400). Identifier shapes: resource tracepass://reference/parties.\n\n" +
-      "Actions (pass via `action`; `{…}` is the `args` object):\n- set — { id, role, legalName, gln?, country?, url?, tradeName?, postalAddress?, email?, legacyOperatorId?, operatorIdentifier?, facilityIdentifier? }. tradeName, postalAddress and email are public; for a battery importer they are its Battery Regulation Art. 41(3) details.\n- remove — { id, role }.\n\n" +
-      "After a battery passport is placed on the market, changing a stored operatorIdentifier or facilityIdentifier returns 409 operator_locked; other edits stay allowed.",
+      "Actions:\n- set — { id, role, legalName, gln?, country?, url?, tradeName?, postalAddress?, email?, legacyOperatorId?, operatorIdentifier?, facilityIdentifier? }. tradeName, postalAddress and email are public; for a battery importer they are its Battery Regulation Art. 41(3) details.\n- remove — { id, role }.\n\n" +
+      "After a battery passport is placed on the market, changing a stored operatorIdentifier or facilityIdentifier returns 409 operator_locked; other edits stay allowed.\n" +
+      "Example: action 'set', args { id: '<id>', role: 'manufacturer', legalName: 'Acme Cells GmbH', gln: '4012345000009' }",
     inputSchema: {
       action: z.enum(["set", "remove"]),
       args: z
@@ -1386,6 +1343,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
             .describe("Same schemes as operatorIdentifier; gln also takes `extension`."),
         })
         .partial()
+        .strict()
         .optional(),
     },
     outputSchema: API_OUTPUT_SCHEMA,
@@ -1425,9 +1383,10 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     title: "TracePass EPCIS 2.0",
     description:
       "GS1 EPCIS 2.0 supply-chain events. `export`, `capture`, `capture_job` and `query` are on every plan, Free included. Captured events count against the plan's event allowance (10 a month on Free); over it `capture` returns an overage or hard-block message.\n\n" +
-      "Actions (pass via `action`; `{…}` is the `args` object):\n- export, export_by_serial — { id } or { serial, gtin? } (on 409 ambiguous_serial pass `gtin`). A passport's events as an EPCIS 2.0 JSON-LD document. Read-only.\n- capture — { events }. An EPCISDocument, a single event, or an array of events (JSON-LD). Returns 202 with a captureJobId.\n- capture_job — { jobId }. Poll a capture job. Read-only.\n- query — { params? }. Standard EPCIS query parameters as key/value (EQ_bizStep, GE_eventTime, MATCH_epc, …). Read-only.",
+      "Actions:\n- export — { id } or { serial, gtin? } (on 409 ambiguous_serial pass `gtin`). A passport's events as an EPCIS 2.0 JSON-LD document. Read-only.\n- capture — { events }. An EPCISDocument, a single event, or an array of events (JSON-LD). Returns 202 with a captureJobId.\n- capture_job — { jobId }. Poll a capture job. Read-only.\n- query — { params? }. Standard EPCIS query parameters as key/value (EQ_bizStep, GE_eventTime, MATCH_epc, …). Read-only.\n" +
+      "Example: action 'query', args { params: { EQ_bizStep: 'shipping' } }",
     inputSchema: {
-      action: z.enum(["export", "export_by_serial", "capture", "capture_job", "query"]),
+      action: actionEnum(["export", "capture", "capture_job", "query"], EPCIS_ALIASES),
       args: z
         .object({
           id: z.string().optional(),
@@ -1438,6 +1397,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           params: z.record(z.string(), z.string()).optional(),
         })
         .partial()
+        .strict()
         .optional(),
     },
     outputSchema: API_OUTPUT_SCHEMA,
@@ -1448,20 +1408,13 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
       openWorldHint: false,
     },
     handler: async (a) => {
-      const action = String(a.action);
+      const action = canonicalAction(a.action, EPCIS_ALIASES);
       switch (action) {
         case "export": {
-          const p = parseArgs(SCHEMAS.epcisExport, a.args, "tracepass_epcis", action);
-          if (isErr(p)) return p;
-          return apiResult(await client.get(`/api/v1/passports/${seg(p.id)}/epcis`));
-        }
-        case "export_by_serial": {
-          const p = parseArgs(SCHEMAS.epcisExportBySerial, a.args, "tracepass_epcis", action);
+          const p = parseArgs(SCHEMAS.passportRef, a.args, "tracepass_epcis", action);
           if (isErr(p)) return p;
           return apiResult(
-            await client.get(
-              `/api/v1/passports/by-serial/${seg(p.serial)}/epcis${qs({ gtin: p.gtin })}`,
-            ),
+            await client.get(`${passportPath(p, "/epcis")}${qs({ gtin: refGtin(p) })}`),
           );
         }
         case "capture": {
@@ -1496,8 +1449,9 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     title: "TracePass DPP templates (regulatory schemas)",
     description:
       "What a COMPLIANT passport must contain per category, per the governing EU regulation. Read-only reference data; use it to advise on requirements before creating products/passports and to gap-check a draft.\n\n" +
-      "Actions (pass via `action`; `{…}` is the `args` object):\n- list — {}. All 13 categories with counts and governing regulation.\n- get — { category }. Every field: key, label, dataType, REQUIRED flag, access level, options, bounds and, where known, the mandating article.\n\n" +
-      "BATTERY — `required` alone is the wrong answer. SCOPE FIRST: only EV, LMT and industrial_gt_2kwh batteries owe a passport (Art. 77(1), Reg (EU) 2023/1542); for portable, SLI or industrial_lte_2kwh NO field is required — say it is out of scope and list no mandatory fields. Then use `requiredBy[batteryCategory]` (required | conditional | notApplicable), and `required` only as a fallback; skipping the scope step invents an obligation the Regulation does not impose. `conditional` fields, use data and the EV/LMT state-of-health split: resource tracepass://reference/templates.",
+      "Actions:\n- list — {}. All 13 categories with counts and governing regulation.\n- get — { category }. Every field: key, label, dataType, REQUIRED flag, access level, options, bounds and, where known, the mandating article.\n\n" +
+      "BATTERY — `required` alone is the wrong answer. SCOPE FIRST: only EV, LMT and industrial_gt_2kwh batteries owe a passport (Art. 77(1), Reg (EU) 2023/1542); for portable, SLI or industrial_lte_2kwh NO field is required — say it is out of scope and list no mandatory fields. Then use `requiredBy[batteryCategory]` (required | conditional | notApplicable), and `required` only as a fallback; skipping the scope step invents an obligation the Regulation does not impose. `conditional` fields, use data and the EV/LMT state-of-health split: resource tracepass://reference/templates.\n" +
+      "Example: action 'get', args { category: 'battery' }",
     inputSchema: {
       action: z.enum(["list", "get"]),
       args: z
@@ -1510,6 +1464,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
             ),
         })
         .partial()
+        .strict()
         .optional(),
     },
     outputSchema: API_OUTPUT_SCHEMA,
@@ -1548,7 +1503,8 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     description:
       "Check what EU law says for a product type matching the facts given: whether it needs a Digital Product Passport, from when, at which level, under which act and article, and the duties of each role. Also reads the catalogue-wide scope report and triggers a refresh run.\n\n" +
       "HARD RULES — always apply to scope answers:\n- State what the law says for product types matching the given facts. Not legal advice; never write 'you must' — use product-type phrasing ('LMT batteries need a passport from 18 February 2027, Battery Regulation Art. 77(1)').\n- Cite the article given for every verdict and duty; a regulation without an article is not a citation. `not_covered` rests on no article: say our rules do not cover the product, name the nearest act given, never cite it as the basis.\n- A date with precision 'quarter', 'month' or 'year' is a plan, NEVER a deadline: write 'planned for Q2 2027 (planned, not law yet)', never 'from', 'by' or 'deadline'.\n- Relay `not_covered` and `needs_input` as results, never errors. `needs_input` = blocking questions remain — relay `ask[]` to the user before giving a verdict.\n- Items in an act's `planned` list are not law yet: label them 'Planned, not law yet' (`labelText`), with their `wording`.\n- `data.inScope`: yes = passport required; no = none required AND none planned (incl. ESPR-framework-only products, packaging): never say 'not yet' or 'yet'; pending = none today, a passport act is planned: name it from `planned[]`; depends = unanswered facts.\n- `ruleStatus: 'needs_recheck'`: the law behind the act changed and our rules are being re-checked (since `recheckSince`); say so.\n\n" +
-      "Actions (pass via `action`; `{…}` is the `args` object); values, caps and response shapes: resource tracepass://reference/scope.\n- check — { category?, facts?, role?, placedOnMarket?, lifecycleEvent?, contains?, productId?, passportId?, locale? }. Every plan; counts against the scope-answer cap (~100/day), not the v1 budget (429 `scope_answer_cap`). Unknown `facts` keys: 400. Omit `role` for all roles' duties.\n- catalogue_report — { classification?, category?, act?, changed?, q?, cursor?, limit? (≤500) }. One row per product. Growth plan or above; 403 `plan_upgrade_required` below it — tell the user this needs a plan upgrade, do not retry.\n- catalogue_run — {}. Start a refresh run (also nightly); poll with catalogue_run_status. Growth plan. 409 run_in_progress; 429 run_cooldown.\n- catalogue_run_status — { runId }. Growth plan.",
+      "Actions; values, caps and response shapes: resource tracepass://reference/scope.\n- check — { category?, facts?, role?, placedOnMarket?, lifecycleEvent?, contains?, productId?, passportId?, locale? }. Every plan; counts against the scope-answer cap (~100/day), not the v1 budget (429 `scope_answer_cap`). Unknown `facts` keys: 400. Omit `role` for all roles' duties.\n- catalogue_report — { classification?, category?, act?, changed?, q?, cursor?, limit? (≤500) }. One row per product. Growth plan or above; 403 `plan_upgrade_required` below it — tell the user this needs a plan upgrade, do not retry.\n- catalogue_run — {}. Start a refresh run (also nightly); poll with catalogue_run_status. Growth plan. 409 run_in_progress; 429 run_cooldown.\n- catalogue_run_status — { runId }. Growth plan.\n" +
+      "Example: action 'check', args { category: 'battery', facts: { 'battery.use': 'traction', 'battery.vehicleCategory': 'L' } }",
     inputSchema: {
       action: z.enum(["check", "catalogue_report", "catalogue_run", "catalogue_run_status"]),
       args: z
@@ -1596,6 +1552,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           runId: z.string().optional(),
         })
         .partial()
+        .strict()
         .optional(),
     },
     outputSchema: API_OUTPUT_SCHEMA,
@@ -1679,23 +1636,23 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     title: "TracePass passport lifecycle (irreversible actions)",
     description:
       "WARNING: Every action here changes what the public sees or is a legal act, some irreversible. `archive` permanently takes the passport off public view (its URL shows an archive notice; only an authority access grant still reads it). `record_registration` records the economic operator's registration in the production EU DPP Registry and locks the passport's operator and facility identifiers. `place_on_market` submits a registration to an EN 18222 registry API. The assistant MUST confirm with the user before each call. Use `suspend` (reversible — public QR shows 'suspended') as the safe alternative to archive when a change might need to be undone; a passport placed on the market cannot be suspended, because it must stay public.\n\n" +
-      "EU DPP REGISTRY: the operator registers a battery passport itself, on the Registry website under its own EU Login; TracePass never submits to the Registry and never verifies the outcome. The acceptance environment has no legal effect; only a production registration counts. Paid plan; a connected app (OAuth) must act for an admin or owner. Refusal codes: resource tracepass://reference/lifecycle.\n\n" +
-      "Actions (pass via `action`; `{…}` is the `args` object). All are WRITEs (1 write each). A *_by_serial action takes { serial, gtin? } instead of `id` (on 409 ambiguous_serial pass `gtin`).\n- record_registration — { id, placedOnMarketAt? (YYYY-MM-DD), registrationId? }. Battery, published only. Records that the operator has registered this passport in the PRODUCTION EU DPP Registry, as the operator states it; TracePass does not check it. Confirm with the user first, and only after the operator has registered on the Registry website. Effects: marked placed on the market; operator and facility identifiers locked (409 operator_locked); webhook fires.\n- undo_registration — { id, environment: production|acceptance }. Undoes a mistaken record; production unlocks the operator identifiers (a delivered webhook is not recalled). Changes nothing in the Registry. Confirm with the user first.\n- place_on_market — { id }. Battery, published only. Submits to the EN 18222 registry API in the account's registry settings. NOT the way into the EU DPP Registry, which does not accept it: use prepare_registry_upi / prepare_registry_upload_file, then record_registration. A legal act for the economic operator — confirm with the user first. ASYNCHRONOUS: answers 202 \"placing\"; follow placeOnMarketStatus (placing → placed | rejected) by reading the passport. 409 codes include registry_host_not_allowed (the configured registry address is not allowed; check the URL) and registry_not_ready (run registry_readiness).\n- suspend, suspend_by_serial — { id }. Reversible — public QR shows 'suspended'. Refused with 409 passport_placed_on_market once the passport is placed on the market or its registration is under way.\n- archive, archive_by_serial — { id, reason? }. IRREVERSIBLE and destructive — confirm with the user first. Its URL then shows an archive notice (machine formats 404); only an authority grant still reads it. reason is REQUIRED for battery passports (400 reason_required): recycled, never_placed (never placed on the market or put into service) or duplicate_or_error; never_placed is refused (409 reason_contradicts_placement) once placed on the market.\n- archive_product — { id }. Archives a PRODUCT (not a passport). Reversible — soft-archives it from the catalogue. 409 while any non-archived passport references it; archive those first.",
+      "EU DPP REGISTRY: the operator registers a battery passport itself, on the Registry website; TracePass never submits to the Registry and never verifies the outcome. Only a production registration counts (acceptance has no legal effect). Readiness, preparing a submission and recording an acceptance test are in tracepass_passports. Paid plan; a connected app (OAuth) must act for an admin or owner. Refusal codes: resource tracepass://reference/lifecycle.\n\n" +
+      "Actions. All are WRITEs (1 write each). suspend and archive also take { serial, gtin? } instead of `id` (on 409 ambiguous_serial pass `gtin`).\n- record_registration — { id, placedOnMarketAt? (YYYY-MM-DD), registrationId? }. Battery, published only. Records that the operator has registered this passport in the PRODUCTION EU DPP Registry, as the operator states it; TracePass does not check it. Confirm with the user first, and only after the operator has registered on the Registry website. Effects: marked placed on the market; operator and facility identifiers locked (409 operator_locked); webhook fires.\n- undo_registration — { id, environment: production|acceptance }. Undoes a mistaken record; production unlocks the operator identifiers (a delivered webhook is not recalled). Changes nothing in the Registry. Confirm with the user first.\n- place_on_market — { id }. Battery, published only. Submits to the EN 18222 registry API in the account's registry settings. NOT the way into the EU DPP Registry, which does not accept it: use prepare_registry_upi / prepare_registry_upload_file, then record_registration. A legal act for the economic operator — confirm with the user first. ASYNCHRONOUS: answers 202 \"placing\"; follow placeOnMarketStatus (placing → placed | rejected) by reading the passport. 409 codes: resource tracepass://reference/lifecycle.\n- suspend — { id }. Reversible — public QR shows 'suspended'. Refused with 409 passport_placed_on_market once the passport is placed on the market or its registration is under way.\n- archive — { id, reason? }. IRREVERSIBLE and destructive — confirm with the user first. Its URL then shows an archive notice (machine formats 404); only an authority grant still reads it. reason is REQUIRED for battery passports (400 reason_required): recycled, never_placed (never placed on the market or put into service) or duplicate_or_error; never_placed is refused (409 reason_contradicts_placement) once placed on the market.\n- archive_product — { id }. Archives a PRODUCT (not a passport). Reversible — soft-archives it from the catalogue. 409 while any non-archived passport references it; archive those first.\n" +
+      "Example, after the user confirmed: action 'suspend', args { serial: 'SN-0042' }",
     inputSchema: {
-      action: z
-        .enum([
+      action: actionEnum(
+        [
           "record_registration",
           "undo_registration",
           "place_on_market",
           "suspend",
-          "suspend_by_serial",
           "archive",
-          "archive_by_serial",
           "archive_product",
-        ])
-        .describe(
-          "All actions require user confirmation. archive is IRREVERSIBLE (public URL becomes an archive notice); suspend is reversible.",
-        ),
+        ],
+        LIFECYCLE_ALIASES,
+      ).describe(
+        "Confirm each with the user first. archive is IRREVERSIBLE; suspend is reversible.",
+      ),
       args: z
         .object({
           id: z.string().optional(),
@@ -1704,9 +1661,10 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           environment: z.enum(["production", "acceptance"]).optional(),
           serial: z.string().optional(),
           gtin: z.string().optional(),
-          reason: ARCHIVE_REASON.optional().describe("Required for battery passports."),
+          reason: ARCHIVE_REASON.optional(),
         })
         .partial()
+        .strict()
         .optional(),
     },
     outputSchema: API_OUTPUT_SCHEMA,
@@ -1717,7 +1675,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
       openWorldHint: false,
     },
     handler: async (a) => {
-      const action = String(a.action);
+      const action = canonicalAction(a.action, LIFECYCLE_ALIASES);
       switch (action) {
         case "record_registration": {
           const p = parseArgs(
@@ -1752,22 +1710,10 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           return apiResult(await client.post(`/api/v1/passports/${seg(p.id)}/place-on-market`));
         }
         case "suspend": {
-          const p = parseArgs(SCHEMAS.passportId, a.args, "tracepass_passport_lifecycle", action);
-          if (isErr(p)) return p;
-          return apiResult(await client.post(`/api/v1/passports/${seg(p.id)}/suspend`));
-        }
-        case "suspend_by_serial": {
-          const p = parseArgs(
-            SCHEMAS.passportSerial,
-            a.args,
-            "tracepass_passport_lifecycle",
-            action,
-          );
+          const p = parseArgs(SCHEMAS.passportRef, a.args, "tracepass_passport_lifecycle", action);
           if (isErr(p)) return p;
           return apiResult(
-            await client.post(
-              `/api/v1/passports/by-serial/${seg(p.serial)}/suspend${qs({ gtin: p.gtin })}`,
-            ),
+            await client.post(`${passportPath(p, "/suspend")}${qs({ gtin: refGtin(p) })}`),
           );
         }
         case "archive": {
@@ -1779,20 +1725,8 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           );
           if (isErr(p)) return p;
           return apiResult(
-            await client.post(`/api/v1/passports/${seg(p.id)}/archive`, archiveBody(p.reason)),
-          );
-        }
-        case "archive_by_serial": {
-          const p = parseArgs(
-            SCHEMAS.passportArchiveBySerial,
-            a.args,
-            "tracepass_passport_lifecycle",
-            action,
-          );
-          if (isErr(p)) return p;
-          return apiResult(
             await client.post(
-              `/api/v1/passports/by-serial/${seg(p.serial)}/archive${qs({ gtin: p.gtin })}`,
+              `${passportPath(p, "/archive")}${qs({ gtin: refGtin(p) })}`,
               archiveBody(p.reason),
             ),
           );
@@ -1829,7 +1763,8 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     description:
       'Share restricted passport data with a partner (repairer, recycler, purchaser...) through an access grant, and see or end the grants already issued. A grant names a role, a scope (company, chosen products or chosen passports), a purpose, optional evidence and an expiry (default 12 months). Needs an OAuth connection approved for access grants or an API key with "May manage access grants" switched on (403 access_grants_not_enabled); writing needs an admin. Authority roles (e.g. market surveillance) are dashboard-only end to end: create, update and revoke of such a grant are refused (400 role_dashboard_only).\n\n' +
       "IMPORTANT: `create` returns the secret pa_ token ONCE. Hand it to the recipient and do not repeat it, store it or put it in a log. It cannot be shown again; if lost, revoke the grant and create a new one. A confirmed grant gives a third party access to restricted data: confirm the recipient, role, scope and purpose with the user first.\n\n" +
-      "Actions (pass via `action`; `{…}` is the `args` object). Reads never return a token.\n- list — { limit? (≤100), cursor?, role?, status? (active|expired|revoked), passportId?, productId? }.\n- get — { id }.\n- create — { role, label, purpose?, scope? ({ kind: company } with no ids, or { kind: products|passports, ids[] } with at least one id), evidence? ({ type: register_entry|invoice|authority_letter|contract|other, reference, note? }), expiresInDays? (1-1825; null = no expiry) }. WRITE.\n- update — { id, label?, purpose?, scope?, evidence?, expiresInDays? }; at least one. WRITE.\n- revoke — { id }. WRITE, ends the grant at once; repeating it is safe.\n- activity — { id, limit? (≤100), cursor? }. The grant's access log.",
+      "Actions. Reads never return a token.\n- list — { limit? (≤100), cursor?, role?, status? (active|expired|revoked), passportId?, productId? }.\n- get — { id }.\n- create — { role, label, purpose?, scope? ({ kind: company } with no ids, or { kind: products|passports, ids[] } with at least one id), evidence? ({ type: register_entry|invoice|authority_letter|contract|other, reference, note? }), expiresInDays? (1-1825; null = no expiry) }. WRITE.\n- update — { id, label?, purpose?, scope?, evidence?, expiresInDays? }; at least one. WRITE.\n- revoke — { id }. WRITE, ends the grant at once; repeating it is safe.\n- activity — { id, limit? (≤100), cursor? }. The grant's access log.\n" +
+      "Example, after the user confirmed: action 'create', args { role: 'repairer', label: 'Acme', scope: { kind: 'company' } }",
     inputSchema: {
       action: z.enum(["list", "get", "create", "update", "revoke", "activity"]),
       args: z
@@ -1848,6 +1783,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           cursor: z.string().optional(),
         })
         .partial()
+        .strict()
         .optional(),
     },
     outputSchema: API_OUTPUT_SCHEMA,

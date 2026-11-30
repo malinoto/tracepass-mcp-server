@@ -1,4 +1,4 @@
-import { named, asyncStub } from "./helpers.js";
+import { named, asyncStub, actionsOf } from "./helpers.js";
 import { describe, it, expect } from "vitest";
 import { buildTools } from "../src/tools.js";
 import type { TracePassClient } from "../src/api-client.js";
@@ -803,17 +803,14 @@ describe("tracepass_passport_lifecycle — tool surface and routing", () => {
   }
 
   // (a) tool surface
-  it("exposes exactly the eight lifecycle actions", () => {
+  it("publishes exactly the six lifecycle actions (suspend and archive also take a serial)", () => {
     const { tool } = lifecycleTool();
-    const action = tool.inputSchema.action as unknown as { options: string[] };
-    expect([...action.options].sort()).toEqual([
+    expect([...actionsOf(tool)].sort()).toEqual([
       "archive",
-      "archive_by_serial",
       "archive_product",
       "place_on_market",
       "record_registration",
       "suspend",
-      "suspend_by_serial",
       "undo_registration",
     ]);
   });
@@ -836,7 +833,7 @@ describe("tracepass_passport_lifecycle — tool surface and routing", () => {
   it("tracepass_passports action enum no longer contains the moved actions", () => {
     const stub = stubClient();
     const passports = named(buildTools(stub.client), "tracepass_passports");
-    const opts = (passports.inputSchema.action as unknown as { options: string[] }).options;
+    const opts = actionsOf(passports);
     for (const moved of [
       "archive",
       "archive_by_serial",
@@ -851,7 +848,7 @@ describe("tracepass_passport_lifecycle — tool surface and routing", () => {
   it("tracepass_products action enum no longer contains archive", () => {
     const stub = stubClient();
     const products = named(buildTools(stub.client), "tracepass_products");
-    const opts = (products.inputSchema.action as unknown as { options: string[] }).options;
+    const opts = actionsOf(products);
     expect(opts).not.toContain("archive");
   });
 
@@ -912,7 +909,11 @@ describe("tracepass_passport_lifecycle — tool surface and routing", () => {
     const { tool } = lifecycleTool();
     expect(tool.description).toMatch(/place_on_market[^\n]*confirm with the user first/);
     expect(tool.description).toMatch(/place_on_market[^\n]*ASYNCHRONOUS/);
-    expect(tool.description).toMatch(/registry_host_not_allowed/);
+    // The 409 codes (registry_host_not_allowed, …) live in the reference resource;
+    // tools-list-size.test.ts checks they are there.
+    expect(tool.description).toMatch(
+      /place_on_market[^\n]*409 codes: resource tracepass:\/\/reference\/lifecycle/,
+    );
   });
 
   it("suspend POSTs to the suspend endpoint", async () => {
@@ -1870,8 +1871,8 @@ describe("EU DPP Registry (mode C) — prepare, record, undo", () => {
 
   it("the preparation and acceptance actions are on tracepass_passports, not lifecycle", () => {
     const { passports, lifecycle } = tools();
-    const p = (passports.inputSchema.action as unknown as { options: string[] }).options;
-    const l = (lifecycle.inputSchema.action as unknown as { options: string[] }).options;
+    const p = actionsOf(passports);
+    const l = actionsOf(lifecycle);
     for (const a of [
       "prepare_registry_upi",
       "prepare_registry_upload_file",

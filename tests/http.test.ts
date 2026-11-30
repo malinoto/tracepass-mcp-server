@@ -30,7 +30,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { requestHandler } from "../src/http.js";
+import { originHostRefusal, requestHandler } from "../src/http.js";
 
 /**
  * Start the MCP request handler on a random port.
@@ -216,5 +216,82 @@ describe("the /mcp 401 challenge asks for the default scopes only", () => {
     } finally {
       await srv.close();
     }
+  });
+});
+
+// ── DNS-rebinding guard: Origin and Host on the MCP endpoints ───────────────────
+describe("Origin / Host guard on the MCP endpoints", () => {
+  let srv: { port: number; close: () => Promise<void> };
+
+  beforeEach(async () => {
+    srv = await startTestServer();
+  });
+  afterEach(async () => {
+    await srv.close();
+  });
+
+  const listBody = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+
+  /**
+   * POST a tools/list to a path, with an optional Origin header.
+   * @param path the endpoint path
+   * @param origin the Origin header, if any
+   * @returns the response
+   */
+  function post(path: string, origin?: string): Promise<Response> {
+    return fetch(`http://127.0.0.1:${String(srv.port)}${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...(origin ? { Origin: origin } : {}),
+      },
+      body: listBody,
+      signal: AbortSignal.timeout(3000),
+    });
+  }
+
+  it.each(["/mcp", "/compliance/mcp", "/supplier/mcp"])(
+    "%s refuses a foreign Origin with 403 before anything else runs",
+    async (path) => {
+      const res = await post(path, "https://evil.example");
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: string }).error).toBe("forbidden_origin");
+    },
+  );
+
+  it("/mcp serves a request with no Origin (server-side clients) and one from an own origin", async () => {
+    expect((await post("/mcp")).status).toBe(200);
+    expect((await post("/mcp", "https://ai.tracepass.eu")).status).toBe(200);
+  });
+
+  it("the discovery documents stay readable from a foreign Origin", async () => {
+    const res = await fetch(
+      `http://127.0.0.1:${String(srv.port)}/.well-known/mcp/server-card.json`,
+      { headers: { Origin: "https://evil.example" } },
+    );
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("originHostRefusal", () => {
+  const origins = new Set(["https://ai.tracepass.eu"]);
+
+  it("checks the host only when hosts are configured", () => {
+    expect(originHostRefusal({ host: "anything:8080" }, origins, new Set())).toBeUndefined();
+    const hosts = new Set(["ai.tracepass.eu"]);
+    expect(originHostRefusal({ host: "ai.tracepass.eu" }, origins, hosts)).toBeUndefined();
+    expect(originHostRefusal({ host: "rebound.example" }, origins, hosts)).toMatch(
+      /rebound\.example/,
+    );
+    expect(originHostRefusal({}, origins, hosts)).toMatch(/\(none\)/);
+  });
+
+  it("refuses an Origin only when one is sent and not allowed", () => {
+    expect(originHostRefusal({}, origins, new Set())).toBeUndefined();
+    expect(
+      originHostRefusal({ origin: "https://ai.tracepass.eu" }, origins, new Set()),
+    ).toBeUndefined();
+    expect(originHostRefusal({ origin: "null" }, origins, new Set())).toMatch(/null/);
   });
 });

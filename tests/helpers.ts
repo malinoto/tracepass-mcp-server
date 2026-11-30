@@ -21,3 +21,17 @@ export function asyncStub<A extends unknown[], R>(
 ): (...args: A) => Promise<R> {
   return (...args) => Promise.resolve(fn(...args));
 }
+
+/**
+ * The actions a tool publishes in its `action` enum. The enum sits behind the
+ * alias mapping (a preprocess pipe) on tools that accept retired action names,
+ * so it is read from the pipe's output schema there.
+ * @param tool the tool definition
+ * @param tool.inputSchema the tool's input shape
+ * @returns the published action names
+ */
+export function actionsOf(tool: { inputSchema: Record<string, unknown> }): string[] {
+  const schema = tool.inputSchema.action as
+    { options?: string[]; out?: { options?: string[] } } | undefined;
+  return schema?.options ?? schema?.out?.options ?? expect.unreachable("no action enum");
+}
