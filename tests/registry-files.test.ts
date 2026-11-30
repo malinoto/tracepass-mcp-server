@@ -37,7 +37,8 @@ describe("npm package contents", () => {
       encoding: "utf8",
     });
     // npm 11 answers an array of packs; npm 12 an object keyed by package name.
-    const parsed = JSON.parse(out) as unknown;
+    // npm 10 runs `prepare` despite --ignore-scripts and its output precedes the JSON.
+    const parsed = JSON.parse(out.slice(Math.max(0, out.search(/^[[{]/m)))) as unknown;
     const packs = (Array.isArray(parsed) ? parsed : Object.values(parsed as object)) as {
       files?: { path: string }[];
     }[];
