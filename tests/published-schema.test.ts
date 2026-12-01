@@ -17,7 +17,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { createMcpServer } from "../src/server.js";
 import { buildTools, RETIRED_ACTION_ALIASES } from "../src/tools.js";
-import type { TracePassClient } from "../src/api-client.js";
+import { TracePassClient } from "../src/api-client.js";
 
 /** One captured v1 call: method and path with query. */
 interface Captured {
@@ -276,7 +276,9 @@ describe("addressing a passport by id or serial", () => {
 });
 
 describe("the example in every tool description", () => {
-  const tools = buildTools({} as TracePassClient);
+  const tools = buildTools(
+    new TracePassClient({ baseUrl: "https://example.invalid", apiKey: "tp_test" }),
+  );
 
   it.each(tools.map((t) => [t.name, t] as const))(
     "%s: is the line the description ends with, and runs as one v1 call",

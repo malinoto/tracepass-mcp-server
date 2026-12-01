@@ -21,7 +21,7 @@ import {
   buildComplianceTools,
   complianceResult,
 } from "../src/compliance-server.js";
-import type { TracePassClient } from "../src/api-client.js";
+import { TracePassClient } from "../src/api-client.js";
 import { named } from "./helpers.js";
 
 const disclaimer = "Regulatory information, not legal advice. — TracePass DPP Assistant";
@@ -90,7 +90,12 @@ describe("needs_input: settle what the user already said (acc-08)", () => {
 
 describe("scope_check category: consumer goods are fmcg (acc-30)", () => {
   const description = (): string => {
-    const t = named(buildComplianceTools({} as TracePassClient), "scope_check");
+    const t = named(
+      buildComplianceTools(
+        new TracePassClient({ baseUrl: "https://example.invalid", apiKey: "tp_test" }),
+      ),
+      "scope_check",
+    );
     const category = t.inputSchema.category as { description?: string } | undefined;
     return category?.description ?? "";
   };

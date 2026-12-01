@@ -500,7 +500,7 @@ const lineageSchema = z.object({
           ]),
         })
         .refine((p) => p.identifier !== undefined || p.internalPassportId !== undefined, {
-          message: "each predecessor needs identifier or internalPassportId",
+          error: "each predecessor needs identifier or internalPassportId",
         }),
     )
     .max(10),
@@ -742,7 +742,7 @@ const SCHEMAS = {
         (v.name !== undefined && v.name !== "") ||
         (v.model !== undefined && v.model !== "") ||
         v.description !== undefined,
-      { message: "pass at least one of name, model, description" },
+      { error: "pass at least one of name, model, description" },
     ),
   productArchive: z.object({ id: z.string().min(1) }),
   productCreateBatch: z.object({
@@ -788,7 +788,7 @@ const SCHEMAS = {
     .refine(
       (v) => v.identifier !== undefined || (v.gtin !== undefined && v.serialNumber !== undefined),
       {
-        message: "provide either identifier (with scheme) or the legacy gtin + serialNumber",
+        error: "provide either identifier (with scheme) or the legacy gtin + serialNumber",
       },
     ),
   passportId: z.object({ id: z.string().min(1) }),
