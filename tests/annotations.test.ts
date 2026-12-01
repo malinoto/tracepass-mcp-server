@@ -6,7 +6,7 @@ import { createMcpServer } from "../src/server.js";
 import { createSupplierMcpServer } from "../src/supplier-server.js";
 import { createComplianceMcpServer } from "../src/compliance-server.js";
 import { buildTools } from "../src/tools.js";
-import type { TracePassClient } from "../src/api-client.js";
+import { TracePassClient } from "../src/api-client.js";
 import { actionsOf } from "./helpers.js";
 
 /**
@@ -69,7 +69,9 @@ const WRITE =
 const DESTRUCTIVE = /^(update|archive|suspend|set|remove)/;
 
 describe("main /mcp server — hints match the action enums", () => {
-  const tools = buildTools({} as TracePassClient);
+  const tools = buildTools(
+    new TracePassClient({ baseUrl: "https://example.invalid", apiKey: "tp_test" }),
+  );
 
   it.each(tools.map((t) => [t.name, t] as const))("%s", (_, tool) => {
     const actions = actionsOf(tool);

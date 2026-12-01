@@ -17,7 +17,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { createMcpServer } from "../src/server.js";
 import { buildTools, RETIRED_ACTION_ALIASES } from "../src/tools.js";
-import type { TracePassClient } from "../src/api-client.js";
+import { TracePassClient } from "../src/api-client.js";
 
 /** One captured v1 call: method and path with query. */
 interface Captured {
@@ -89,7 +89,11 @@ describe("published input schemas", () => {
     // Catalogues (VerifyMCP's `hasExamples`: "ships JSON-Schema examples") read the
     // schema keyword, not an "Example:" line in the description, so the example lives
     // only in the schema and the description does not repeat it.
-    const byName = new Map(buildTools({} as TracePassClient).map((t) => [t.name, t.example]));
+    const byName = new Map(
+      buildTools(
+        new TracePassClient({ baseUrl: "https://example.invalid", apiKey: "tp_test" }),
+      ).map((t) => [t.name, t.example]),
+    );
     for (const t of await listTools()) {
       const props = t.inputSchema.properties as Record<string, { description?: string }>;
       expect(props.action?.description, `${t.name}.action`).toBeTruthy();
@@ -283,19 +287,18 @@ describe("addressing a passport by id or serial", () => {
 });
 
 describe("the example in every tool's input schema", () => {
-  const tools = buildTools({} as TracePassClient);
-
-  it.each(tools.map((t) => [t.name, t] as const))(
-    "%s: runs as one v1 call",
-    async (name, tool) => {
-      const { client, calls } = await connect();
-      const r = await client.callTool({
-        name,
-        arguments: { action: tool.example.action, args: tool.example.args },
-      });
-      await client.close();
-      expect(r.isError, textOf(r)).toBeFalsy();
-      expect(calls).toHaveLength(1);
-    },
+  const tools = buildTools(
+    new TracePassClient({ baseUrl: "https://example.invalid", apiKey: "tp_test" }),
   );
+
+  it.each(tools.map((t) => [t.name, t] as const))("%s: runs as one v1 call", async (name, tool) => {
+    const { client, calls } = await connect();
+    const r = await client.callTool({
+      name,
+      arguments: { action: tool.example.action, args: tool.example.args },
+    });
+    await client.close();
+    expect(r.isError, textOf(r)).toBeFalsy();
+    expect(calls).toHaveLength(1);
+  });
 });
