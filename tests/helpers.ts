@@ -34,7 +34,6 @@ export function actionsOf(tool: { inputSchema: Record<string, unknown> }): strin
   // The published enum: an action schema that also accepts retired aliases carries
   // the published set as its `enum` meta.
   const schema = tool.inputSchema.action as
-    | { options?: string[]; meta?: () => { enum?: string[] } | undefined }
-    | undefined;
+    { options?: string[]; meta?: () => { enum?: string[] } | undefined } | undefined;
   return schema?.meta?.()?.enum ?? schema?.options ?? expect.unreachable("no action enum");
 }
