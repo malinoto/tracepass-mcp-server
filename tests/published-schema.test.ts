@@ -85,12 +85,19 @@ describe("published input schemas", () => {
     }
   });
 
-  it("describe both parameters, and every description ends with an example", async () => {
+  it("describe both parameters, and carry the tool's example as JSON Schema `examples`", async () => {
+    // Catalogues (VerifyMCP's `hasExamples`: "ships JSON-Schema examples") read the
+    // schema keyword, not an "Example:" line in the description, so the example lives
+    // only in the schema and the description does not repeat it.
+    const byName = new Map(buildTools({} as TracePassClient).map((t) => [t.name, t.example]));
     for (const t of await listTools()) {
       const props = t.inputSchema.properties as Record<string, { description?: string }>;
       expect(props.action?.description, `${t.name}.action`).toBeTruthy();
       expect(props.args?.description, `${t.name}.args`).toBeTruthy();
-      expect(t.description, t.name).toMatch(/\nExample[^\n]*: action '[a-z_]+', args \{/);
+      const { examples } = t.inputSchema as { examples?: unknown };
+      const ex = byName.get(t.name);
+      expect(examples, t.name).toEqual([{ action: ex?.action, args: ex?.args }]);
+      expect(t.description, t.name).not.toMatch(/\nExample\b/);
     }
   });
 
@@ -275,14 +282,12 @@ describe("addressing a passport by id or serial", () => {
   );
 });
 
-describe("the example in every tool description", () => {
+describe("the example in every tool's input schema", () => {
   const tools = buildTools({} as TracePassClient);
 
   it.each(tools.map((t) => [t.name, t] as const))(
-    "%s: is the line the description ends with, and runs as one v1 call",
+    "%s: runs as one v1 call",
     async (name, tool) => {
-      const line = tool.description.split("\n").at(-1) ?? "";
-      expect(line).toContain(`action '${tool.example.action}', args {`);
       const { client, calls } = await connect();
       const r = await client.callTool({
         name,

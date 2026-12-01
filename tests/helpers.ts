@@ -31,7 +31,10 @@ export function asyncStub<A extends unknown[], R>(
  * @returns the published action names
  */
 export function actionsOf(tool: { inputSchema: Record<string, unknown> }): string[] {
+  // The published enum: an action schema that also accepts retired aliases carries
+  // the published set as its `enum` meta.
   const schema = tool.inputSchema.action as
-    { options?: string[]; out?: { options?: string[] } } | undefined;
-  return schema?.options ?? schema?.out?.options ?? expect.unreachable("no action enum");
+    | { options?: string[]; meta?: () => { enum?: string[] } | undefined }
+    | undefined;
+  return schema?.meta?.()?.enum ?? schema?.options ?? expect.unreachable("no action enum");
 }

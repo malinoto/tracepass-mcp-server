@@ -155,9 +155,14 @@ negligible. Don't "optimize" this into direct lib calls.
 - **The published input schema is built by `publishedInputSchema()`**, not passed raw:
   strict at the top level and in `args` (`additionalProperties: false`; an unknown key
   is refused, not dropped), with `action` and `args` described. Catalogues count only
-  those two top-level parameters when they score parameter descriptions. Every tool
-  description ends with one `Example: action '…', args { … }` line, written with single
-  quotes: a `"` costs two bytes once the description is JSON-escaped.
+  those two top-level parameters when they score parameter descriptions. Each tool's
+  `example` is the schema's JSON Schema `examples` (catalogues detect examples by that
+  keyword, not by an "Example:" line in the description, so the description does not
+  repeat it). Zod drops an object's `examples` from the input JSON Schema when any
+  property, at any depth, is a transform, so nothing in a published schema may be one:
+  an `action` that accepts retired aliases maps them with `overwrite()` (a check), never
+  `z.preprocess`, and the `byRef()` preprocess stays in the per-action schemas the handler
+  checks. `tests/published-schema.test.ts` fails if a tool's examples go missing.
 - **`tools/list` is read into the model's context every conversation: keep it small.**
   `npm run measure:tools` prints bytes per tool (`-- --check` fails over budget);
   `tests/tools-list-size.test.ts` holds a size budget and a description-free contract

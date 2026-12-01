@@ -123,7 +123,7 @@ export function createMcpServer(config: CreateMcpServerConfig): McpServer {
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: publishedInputSchema(tool.inputSchema),
+        inputSchema: publishedInputSchema(tool.inputSchema, tool.example),
         outputSchema: tool.outputSchema,
         annotations: tool.annotations,
       },
