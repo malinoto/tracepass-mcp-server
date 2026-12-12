@@ -893,7 +893,10 @@ const SCHEMAS = {
     limit: z.number().int().min(1).max(200).optional(),
     cursor: z.string().optional(),
   }),
-  epcisCapture: z.object({ events: z.unknown() }),
+  epcisCapture: z.object({
+    events: z.unknown(),
+    errorBehaviour: z.enum(["rollback", "proceed"]).optional(),
+  }),
   epcisCaptureJob: z.object({ jobId: z.string().min(1) }),
   epcisQuery: z.object({ params: z.record(z.string(), z.string()).optional() }),
 
@@ -1458,8 +1461,8 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     name: "tracepass_epcis",
     title: "TracePass EPCIS 2.0",
     description:
-      "GS1 EPCIS 2.0 supply-chain events. All four actions are on every plan, Free included. Captured events count against the plan's event allowance (10 a month on Free); over it `capture` returns an overage or hard-block message.\n\n" +
-      "Actions:\n- export — { id } or { serial, gtin? } (on 409 ambiguous_serial pass `gtin`). A passport's events as an EPCIS 2.0 JSON-LD document. Read-only.\n- capture — { events }. An EPCISDocument, a single event, or an array of events (JSON-LD). Returns 202 with a captureJobId. One invalid event stores none; already-stored eventIDs come back in skippedDuplicates.\n- capture_job — { jobId }. Poll a capture job. Read-only.\n- query — { params? }. Standard EPCIS query parameters as key/value (EQ_bizStep, EQ_eventID, GE_eventTime, MATCH_epc, …. Read-only.",
+      "GS1 EPCIS 2.0 supply-chain events, on every plan. Captured events count against the plan's event allowance (10 a month on Free); over it `capture` returns an overage or hard-block message.\n\n" +
+      "Actions:\n- export — { id } or { serial, gtin? } (on 409 ambiguous_serial pass `gtin`). A passport's events as an EPCIS 2.0 JSON-LD document. Read-only.\n- capture — { events, errorBehaviour? }. An EPCISDocument, one event or an array (JSON-LD); 202 with a captureJobId. rollback (default): one invalid event stores none; proceed: valid events stored, invalid ones reported. Already-stored eventIDs: skippedDuplicates.\n- capture_job — { jobId }. Poll a capture job. Read-only.\n- query — { params? }. EPCIS query parameters (EQ_bizStep, EQ_eventID, GE_eventTime, MATCH_epc, …). Read-only.",
     inputSchema: {
       action: actionEnum(["export", "capture", "capture_job", "query"], EPCIS_ALIASES),
       args: z
@@ -1468,6 +1471,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           serial: z.string().optional(),
           gtin: z.string().optional(),
           events: z.unknown().optional(),
+          errorBehaviour: z.enum(["rollback", "proceed"]).optional(),
           jobId: z.string().optional(),
           params: z.record(z.string(), z.string()).optional(),
         })
@@ -1496,7 +1500,13 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
         case "capture": {
           const p = parseArgs(SCHEMAS.epcisCapture, a.args, "tracepass_epcis", action);
           if (isErr(p)) return p;
-          return apiResult(await client.post("/api/v1/epcis/capture", p.events));
+          return apiResult(
+            await client.post(
+              "/api/v1/epcis/capture",
+              p.events,
+              p.errorBehaviour ? { "GS1-Capture-Error-Behaviour": p.errorBehaviour } : {},
+            ),
+          );
         }
         case "capture_job": {
           const p = parseArgs(SCHEMAS.epcisCaptureJob, a.args, "tracepass_epcis", action);

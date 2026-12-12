@@ -19,16 +19,23 @@ interface StubReply {
  */
 function stubClient(overrides: Partial<Record<"get" | "post", () => Promise<StubReply>>> = {}): {
   client: TracePassClient;
-  calls: Array<{ method: string; path: string; body?: unknown }>;
+  calls: Array<{ method: string; path: string; body?: unknown; headers?: Record<string, string> }>;
 } {
-  const calls: Array<{ method: string; path: string; body?: unknown }> = [];
-  const ok = asyncStub((method: string, path: string, body?: unknown): StubReply => {
-    calls.push({ method, path, body });
-    return { status: 200, ok: true, body: { ok: true } };
-  });
+  const calls: Array<{
+    method: string;
+    path: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+  }> = [];
+  const ok = asyncStub(
+    (method: string, path: string, body?: unknown, headers?: Record<string, string>): StubReply => {
+      calls.push({ method, path, body, headers });
+      return { status: 200, ok: true, body: { ok: true } };
+    },
+  );
   const client = {
     get: (p: string) => ok("GET", p),
-    post: (p: string, b?: unknown) => ok("POST", p, b),
+    post: (p: string, b?: unknown, h?: Record<string, string>) => ok("POST", p, b, h),
     patch: (p: string, b?: unknown) => ok("PATCH", p, b),
     delete: (p: string) => ok("DELETE", p),
     request: (m: string, p: string, b?: unknown) => ok(m, p, b),
@@ -1187,6 +1194,30 @@ describe("tracepass_epcis — actions", () => {
       "/api/v1/epcis/capture",
     );
     expect((calls[0] ?? expect.unreachable("calls[0] is missing")).body).toEqual(events);
+  });
+
+  it("capture sends no error-behaviour header by default (the API's rollback)", async () => {
+    const { tool, calls } = epcisTool();
+    await tool.handler({ action: "capture", args: { events: {} } });
+    expect((calls[0] ?? expect.unreachable("calls[0] is missing")).headers).toEqual({});
+  });
+
+  it("capture passes errorBehaviour as GS1-Capture-Error-Behaviour", async () => {
+    const { tool, calls } = epcisTool();
+    await tool.handler({ action: "capture", args: { events: {}, errorBehaviour: "proceed" } });
+    expect((calls[0] ?? expect.unreachable("calls[0] is missing")).headers).toEqual({
+      "GS1-Capture-Error-Behaviour": "proceed",
+    });
+  });
+
+  it("capture refuses an errorBehaviour the API does not accept", async () => {
+    const { tool, calls } = epcisTool();
+    const result = await tool.handler({
+      action: "capture",
+      args: { events: {}, errorBehaviour: "ignore" },
+    });
+    expect(result.isError).toBe(true);
+    expect(calls).toEqual([]);
   });
 
   it("query forwards the EPCIS query params", async () => {

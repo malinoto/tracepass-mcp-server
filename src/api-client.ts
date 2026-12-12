@@ -142,12 +142,14 @@ export class TracePassClient {
    * @param method HTTP method
    * @param path path under the base URL, must start with "/"
    * @param body JSON body for write methods (omitted for GET)
+   * @param extraHeaders request headers an endpoint reads, added after the standard ones
    * @returns the status, the 2xx flag and the parsed body
    */
   public async request(
     method: "GET" | "POST" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,
+    extraHeaders: Record<string, string> = {},
   ): Promise<TracePassApiResponse> {
     // The key is required to make any v1 call, but NOT to start the
     // server or list its tools — so introspecting clients (Glama,
@@ -174,6 +176,7 @@ export class TracePassClient {
       "X-Source": this.source,
     };
     if (this.forwardedFor) headers["X-Forwarded-For"] = this.forwardedFor;
+    Object.assign(headers, extraHeaders);
     const init: RequestInit = { method, headers };
 
     if (body !== undefined && method !== "GET") {
@@ -212,10 +215,15 @@ export class TracePassClient {
    * POST to a v1 path; an absent body is sent as `{}`.
    * @param path path under the base URL, must start with "/"
    * @param body JSON body to send
+   * @param extraHeaders request headers an endpoint reads (e.g. `GS1-Capture-Error-Behaviour`)
    * @returns the status, the 2xx flag and the parsed body
    */
-  public post(path: string, body?: unknown): Promise<TracePassApiResponse> {
-    return this.request("POST", path, body ?? {});
+  public post(
+    path: string,
+    body?: unknown,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<TracePassApiResponse> {
+    return this.request("POST", path, body ?? {}, extraHeaders);
   }
 
   /**

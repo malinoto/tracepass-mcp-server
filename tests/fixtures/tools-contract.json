@@ -658,6 +658,13 @@
        "type": "string"
       },
       "events": {},
+      "errorBehaviour": {
+       "type": "string",
+       "enum": [
+        "rollback",
+        "proceed"
+       ]
+      },
       "jobId": {
        "type": "string"
       },
