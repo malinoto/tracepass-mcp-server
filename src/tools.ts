@@ -1459,7 +1459,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     title: "TracePass EPCIS 2.0",
     description:
       "GS1 EPCIS 2.0 supply-chain events. All four actions are on every plan, Free included. Captured events count against the plan's event allowance (10 a month on Free); over it `capture` returns an overage or hard-block message.\n\n" +
-      "Actions:\n- export — { id } or { serial, gtin? } (on 409 ambiguous_serial pass `gtin`). A passport's events as an EPCIS 2.0 JSON-LD document. Read-only.\n- capture — { events }. An EPCISDocument, a single event, or an array of events (JSON-LD). Returns 202 with a captureJobId.\n- capture_job — { jobId }. Poll a capture job. Read-only.\n- query — { params? }. Standard EPCIS query parameters as key/value (EQ_bizStep, GE_eventTime, MATCH_epc, …). Read-only.",
+      "Actions:\n- export — { id } or { serial, gtin? } (on 409 ambiguous_serial pass `gtin`). A passport's events as an EPCIS 2.0 JSON-LD document. Read-only.\n- capture — { events }. An EPCISDocument, a single event, or an array of events (JSON-LD). Returns 202 with a captureJobId. One invalid event stores none; already-stored eventIDs come back in skippedDuplicates.\n- capture_job — { jobId }. Poll a capture job. Read-only.\n- query — { params? }. Standard EPCIS query parameters as key/value (EQ_bizStep, EQ_eventID, GE_eventTime, MATCH_epc, …. Read-only.",
     inputSchema: {
       action: actionEnum(["export", "capture", "capture_job", "query"], EPCIS_ALIASES),
       args: z

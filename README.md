@@ -250,6 +250,11 @@ descriptions tell the model so:
 - **`tracepass_epcis`** — `export`, `capture` and `query` are on every plan,
   Free included; captured events count against the plan's event allowance,
   and `capture` over it returns an overage or hard-block message.
+  `capture` is all-or-nothing here: one invalid event stores none of the document's
+  events (the job is `failed`), because the tool cannot send the
+  `GS1-Capture-Error-Behaviour` header. An event whose `eventID` is already stored is
+  not stored again and is listed in `skippedDuplicates`. `query` accepts
+  `EQ_eventID` among its parameters; event ids TracePass issues are `urn:uuid:`.
 
 ## Resources
 
