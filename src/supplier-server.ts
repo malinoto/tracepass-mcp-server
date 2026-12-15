@@ -127,7 +127,7 @@ export function supplierResult(res: { status: number; ok: boolean; body: unknown
 }
 
 const evidenceSchema = z
-  .object({
+  .strictObject({
     documentId: z
       .string()
       .optional()
@@ -424,7 +424,8 @@ export function createSupplierMcpServer(config: CreateSupplierMcpServerConfig): 
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        // Strict: an unknown key is refused, so a misnamed argument is never silently dropped.
+        inputSchema: z.strictObject(tool.inputSchema),
         annotations: tool.annotations,
       },
       cb,

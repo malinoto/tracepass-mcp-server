@@ -320,7 +320,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
             'The user\'s role in a few plain words, e.g. "maker", "own brand", "importer", "reseller", "authorised representative". Use "own brand" when another company makes the product and the user sells it under its own name. The platform maps this to the act\'s term.',
           ),
         placedOnMarket: z
-          .object({
+          .strictObject({
             date: z.string().describe('ISO date or partial date, e.g. "2027-02" or "2027".'),
             precision: z.enum(["day", "month", "year"]).optional(),
           })
@@ -791,7 +791,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
           ),
         products: z
           .array(
-            z.object({
+            z.strictObject({
               name: z.string().max(255),
               category: z.string().max(100),
               facts: z.record(z.string(), z.unknown()).optional(),
@@ -892,7 +892,8 @@ export function createComplianceMcpServer(config: CreateComplianceMcpServerConfi
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        // Strict: an unknown key is refused, so a misnamed argument is never silently dropped.
+        inputSchema: z.strictObject(tool.inputSchema),
         annotations: tool.annotations,
       },
       cb,

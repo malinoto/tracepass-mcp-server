@@ -163,6 +163,10 @@ negligible. Don't "optimize" this into direct lib calls.
   an `action` that accepts retired aliases maps them with `overwrite()` (a check), never
   `z.preprocess`, and the `byRef()` preprocess stays in the per-action schemas the handler
   checks. `tests/published-schema.test.ts` fails if a tool's examples go missing.
+- **Every input object is strict on all three servers, nested ones included**
+  (`z.strictObject`): a misnamed key must be an error, never dropped, or a tool answers
+  without a fact the caller gave. Only maps (`z.record`: `facts`, `fieldValues`) are
+  open. `tests/strict-inputs.test.ts` walks every published schema.
 - **`tools/list` is read into the model's context every conversation: keep it small.**
   `npm run measure:tools` prints bytes per tool (`-- --check` fails over budget);
   `tests/tools-list-size.test.ts` holds a size budget and a description-free contract

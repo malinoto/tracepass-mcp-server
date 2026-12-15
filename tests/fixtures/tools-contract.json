@@ -231,7 +231,8 @@
           },
           "required": [
            "trigger"
-          ]
+          ],
+          "additionalProperties": false
          }
         },
         "noPredecessorReason": {
@@ -241,7 +242,8 @@
        },
        "required": [
         "predecessors"
-       ]
+       ],
+       "additionalProperties": false
       },
       "format": {
        "type": "string"
@@ -295,7 +297,8 @@
          "fieldKey",
          "value",
          "measuredAt"
-        ]
+        ],
+        "additionalProperties": false
        }
       },
       "fieldKey": {
@@ -877,7 +880,8 @@
          },
          "required": [
           "date"
-         ]
+         ],
+         "additionalProperties": false
         },
         {
          "type": "null"
@@ -905,7 +909,8 @@
           },
           "additionalProperties": {}
          }
-        }
+        },
+        "additionalProperties": false
        }
       },
       "productId": {
@@ -1179,7 +1184,8 @@
        },
        "required": [
         "kind"
-       ]
+       ],
+       "additionalProperties": false
       },
       "evidence": {
        "type": "object",

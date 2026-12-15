@@ -463,11 +463,11 @@ const facilityIdentifierSchema = z.discriminatedUnion("scheme", [
 
 // Battery second-life lineage (Art. 77(7) of Reg (EU) 2023/1542). Mirrors the
 // platform's lineageInputSchema; the platform enforces the business rules (422).
-const lineageSchema = z.object({
+const lineageSchema = z.strictObject({
   predecessors: z
     .array(
       z
-        .object({
+        .strictObject({
           identifier: z.string().max(2000).optional(),
           internalPassportId: z.string().optional(),
           trigger: z.enum([
@@ -487,7 +487,7 @@ const lineageSchema = z.object({
 
 // One battery measurement (Annex XIII point 4 use data) pushed from the
 // customer's own equipment. The platform validates the key, type and range.
-const measurementSchema = z.object({
+const measurementSchema = z.strictObject({
   fieldKey: z.string().min(1),
   value: z.unknown(),
   measuredAt: z.string().min(1),
@@ -524,7 +524,7 @@ const GRANT_SCOPE = z.discriminatedUnion("kind", [
 /** Days a grant lasts: 1 to 1825, or null for no expiry. */
 const GRANT_EXPIRES = z.number().int().min(1).max(1825).nullable();
 /** The recorded basis for a grant (a register entry, an invoice, a contract). */
-const GRANT_EVIDENCE = z.object({
+const GRANT_EVIDENCE = z.strictObject({
   type: z.enum(["register_entry", "invoice", "authority_letter", "contract", "other"]),
   reference: z.string().min(1).max(200),
   note: z.string().max(500).optional(),
@@ -927,7 +927,7 @@ const SCHEMAS = {
         "Role hint (e.g. manufacturer, importer, distributor, ownBrand). The platform resolves the act-specific term.",
       ),
     placedOnMarket: z
-      .object({
+      .strictObject({
         date: z.string().min(1).describe("YYYY-MM-DD, YYYY-MM or YYYY"),
         precision: z.enum(["day", "month", "year"]).optional(),
       })
@@ -940,7 +940,7 @@ const SCHEMAS = {
       .describe("Lifecycle event (end-of-life, second-life, etc.)."),
     contains: z
       .array(
-        z.object({
+        z.strictObject({
           label: z.string().max(60).optional(),
           facts: z.record(z.string(), z.unknown()).optional(),
         }),
@@ -1610,14 +1610,14 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
               "manufacturer | importer | distributor | authorised_representative | fulfilment_service_provider.",
             ),
           placedOnMarket: z
-            .object({ date: z.string(), precision: z.string().optional() })
+            .strictObject({ date: z.string(), precision: z.string().optional() })
             .nullable()
             .optional()
             .describe("{ date: YYYY[-MM[-DD]], precision?: day|month|year } or null."),
           lifecycleEvent: z.string().nullable().optional(),
           contains: z
             .array(
-              z.object({
+              z.strictObject({
                 label: z.string().optional(),
                 facts: z.record(z.string(), z.unknown()).optional(),
               }),
@@ -1858,7 +1858,9 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           role: z.string().optional(),
           label: z.string().optional(),
           purpose: z.string().optional(),
-          scope: z.object({ kind: z.string(), ids: z.array(z.string()).optional() }).optional(),
+          scope: z
+            .strictObject({ kind: z.string(), ids: z.array(z.string()).optional() })
+            .optional(),
           evidence: z.record(z.string(), z.unknown()).optional(),
           expiresInDays: z.number().nullable().optional(),
           status: z.string().optional(),

@@ -153,6 +153,12 @@ Input schemas are now strict: a call with an unknown key fails instead of having
 the key ignored, and a call that sends both `id` and `serial` fails instead of
 using `id`.
 
+**Changed in 1.32.0:** the same strictness now covers objects nested in `args` (a
+measurement, a `lineage` predecessor, an access grant's `scope` and `evidence`, the
+scope check's `placedOnMarket` and `contains`) and every tool of the DPP Assistant
+and supplier servers. An unknown key is an error that names it. Maps whose keys you
+choose, such as `facts` and `fieldValues`, stay open here.
+
 The **`tracepass_passports` `compliance`** action returns a three-tier
 compliance verdict (`compliant` / `compliant_with_warnings` /
 `incomplete`) with regulation-cited findings — missing required fields,
