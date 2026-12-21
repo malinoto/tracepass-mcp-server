@@ -2100,7 +2100,7 @@ describe("EU DPP Registry (mode C) — prepare, record, undo", () => {
     const { passports, lifecycle } = tools();
     for (const d of [passports.description, lifecycle.description]) {
       expect(d).toMatch(/Registry website/);
-      expect(d).toMatch(/never submits to the Registry and never verifies/);
+      expect(d).toMatch(/never submit to the Registry and never verify/);
       expect(d).toMatch(/acceptance[^\n]*no legal effect/);
     }
   });

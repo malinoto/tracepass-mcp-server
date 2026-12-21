@@ -210,11 +210,12 @@ metered.
 
 ### Registering a battery passport in the EU DPP Registry
 
-The economic operator registers a battery passport itself, on the EU DPP
-Registry website under its own EU Login or with its own registration tool
-(below). TracePass prepares what the
-operator submits and records what the operator reports; it never submits
-to the Registry and never verifies the outcome.
+The economic operator registers a battery passport itself: on the EU DPP
+Registry website under its own EU Login, with its own registration tool
+(below), or with TracePass as its registration software (its own key and a
+signed agreement; set up in the dashboard, not here). TracePass prepares
+what the operator submits and records what the operator reports; these
+tools never submit to the Registry and never verify the outcome.
 
 1. `tracepass_passports` `registry_readiness` — would the Registry's
    formal checks pass?

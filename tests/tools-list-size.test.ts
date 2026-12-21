@@ -140,7 +140,7 @@ describe("safety guidance stays in the descriptions", () => {
     const d = named(await listTools(), "tracepass_passports").description ?? "";
     expect(d).toMatch(/DRAFT passport/);
     expect(d).toMatch(/WARNING: approving a flag can make fields required and block publishing/);
-    expect(d).toMatch(/never submits to the Registry and never verifies/);
+    expect(d).toMatch(/never submit to the Registry and never verify/);
     expect(d).toMatch(/ONLY gs1 and iso15459/);
   });
 

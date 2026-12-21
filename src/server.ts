@@ -79,8 +79,8 @@ export function createMcpServer(config: CreateMcpServerConfig): McpServer {
       "(tracepass_passports prepare_registry_upi / prepare_registry_upload_file) " +
       "and records what it reports (record_registration for production; " +
       "record_acceptance_test for the acceptance environment, which has no " +
-      "legal effect). TracePass never submits to the Registry and never " +
-      "verifies the outcome. " +
+      "legal effect). These tools never submit to the Registry and never " +
+      "verify the outcome. " +
       "Restricted and authority passport data is read through access grants " +
       "the owner issues; tracepass_access_grants manages them (authority roles " +
       "are dashboard-only). A GTIN-only address (no serial) answers a public model page of " +

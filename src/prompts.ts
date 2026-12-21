@@ -150,7 +150,7 @@ export function registerPrompts(server: McpServer): void {
     {
       title: "Register a battery passport in the EU DPP Registry",
       description:
-        "Walk the economic operator through registering a published battery passport in the EU DPP Registry: check readiness, prepare the address (or an upload file) the operator submits on the Registry website, then record the result the operator reports. TracePass never submits and never verifies.",
+        "Walk the economic operator through registering a published battery passport in the EU DPP Registry: check readiness, prepare the address (or an upload file) the operator submits on the Registry website, then record the result the operator reports. These tools never submit and never verify.",
       argsSchema: {
         passportId: z
           .string()
@@ -160,7 +160,7 @@ export function registerPrompts(server: McpServer): void {
     ({ passportId }) =>
       userPrompt(
         `Help me register the TracePass battery passport "${passportId}" in the EU DPP Registry.\n\n` +
-          `How it works: I, the economic operator, register the passport myself on the EU DPP Registry website under my own EU Login. (To register many passports without the website, the open-source tool at https://github.com/malinoto/tracepass-dpp-registry-tool does it with my own Registry key; if I ask for that, point me to it, and check what is still open with tracepass_passports (action: list_registry_submissions, args: { environment }).) TracePass prepares what I submit and records what I report back; it never submits to the Registry and never verifies the result. The Registry has two environments: acceptance (for testing, no legal effect) and production (the registration that counts).\n\n` +
+          `How it works: I, the economic operator, register the passport myself on the EU DPP Registry website under my own EU Login. (To register many passports without the website, the open-source tool at https://github.com/malinoto/tracepass-dpp-registry-tool does it with my own Registry key; if I ask for that, point me to it, and check what is still open with tracepass_passports (action: list_registry_submissions, args: { environment }).) TracePass prepares what I submit and records what I report back; these tools never submit to the Registry and never verify the result. The Registry has two environments: acceptance (for testing, no legal effect) and production (the registration that counts).\n\n` +
           `1. Read the passport with tracepass_passports (action: get). It must be a published battery passport. If \`placeOnMarketStatus\` is already "placed", tell me and stop.\n` +
           `2. Run tracepass_passports (action: registry_readiness, args: { id: "${passportId}" }). If \`ready\` is false, list the blocking findings with their fixes and stop until they are fixed.\n` +
           `3. Ask me before preparing, then run tracepass_passports (action: prepare_registry_upi, args: { id: "${passportId}" }). Give me the \`upi\` exactly as returned, to paste into the Registry's online form. If it is refused with registry_not_ready, show \`findingDetails\` (blockers first). For several passports at once, use action: prepare_registry_upload_file with { passportIds } instead: give me \`xml\` to save unchanged under \`filename\` and upload on the Registry website, and list every \`excluded\` passport with its reason.\n` +
