@@ -74,7 +74,8 @@ export function createMcpServer(config: CreateMcpServerConfig): McpServer {
       "need undoing, except that a passport placed on the market cannot be " +
       "suspended (it must stay public). " +
       "EU DPP Registry: the economic operator registers a battery passport " +
-      "itself, on the Registry website. TracePass prepares what it submits " +
+      "itself, on the Registry website or with its own registration tool " +
+      "(which reports its own results). TracePass prepares what it submits " +
       "(tracepass_passports prepare_registry_upi / prepare_registry_upload_file) " +
       "and records what it reports (record_registration for production; " +
       "record_acceptance_test for the acceptance environment, which has no " +

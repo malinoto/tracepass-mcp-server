@@ -1907,6 +1907,7 @@ describe("EU DPP Registry (mode C) — prepare, record, undo", () => {
     for (const a of [
       "prepare_registry_upi",
       "prepare_registry_upload_file",
+      "list_registry_submissions",
       "record_acceptance_test",
     ]) {
       expect(p, a).toContain(a);
@@ -1964,6 +1965,23 @@ describe("EU DPP Registry (mode C) — prepare, record, undo", () => {
     });
     expect(tooMany.isError).toBe(true);
     expect(calls).toHaveLength(0);
+  });
+
+  it("list_registry_submissions reads the open submissions of one environment", async () => {
+    const { passports, calls } = tools();
+    await passports.handler({
+      action: "list_registry_submissions",
+      args: { environment: "acceptance" },
+    });
+    expect(calls).toHaveLength(1);
+    const call = calls[0] ?? expect.unreachable("calls[0] is missing");
+    expect(call.method).toBe("GET");
+    expect(call.path).toBe("/api/v1/registry/submissions?environment=acceptance");
+    for (const args of [{}, { environment: "live" }]) {
+      const bad = await passports.handler({ action: "list_registry_submissions", args });
+      expect(bad.isError).toBe(true);
+    }
+    expect(calls).toHaveLength(1);
   });
 
   it("record_acceptance_test POSTs an acceptance record and nothing else", async () => {

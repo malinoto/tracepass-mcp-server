@@ -778,11 +778,13 @@ const SCHEMAS = {
   passportId: z.object({ id: z.string().min(1) }),
   passportRef: byRef({}),
   passportArchive: byRef({ reason: ARCHIVE_REASON.optional() }),
-  // ── EU DPP Registry (the operator submits on the Registry website) ──
+  // ── EU DPP Registry (the operator submits: on the website or with its own tool) ──
   // The upload file holds at most 100 passports; the platform refuses more.
   registryUploadFile: z.object({
     passportIds: z.array(z.string().min(1)).min(1).max(100),
   }),
+  // The submissions of the operator's registration tool that have no result yet.
+  registrySubmissions: z.object({ environment: z.enum(["production", "acceptance"]) }),
   // An acceptance-environment test result the operator reports.
   registryAcceptanceTest: z.object({
     id: z.string().min(1),
@@ -1099,7 +1101,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     description:
       "Digital Product Passports: read, create drafts, check compliance, record battery data, prepare EU DPP Registry submissions. Archive, suspend, place on market and record_registration are in tracepass_passport_lifecycle.\n\n" +
       "Actions. Read-only unless marked WRITE. `id|serial`: address the passport by `id`, or by `serial` (+ `gtin` on 409 ambiguous_serial).\n- list — { page?, limit? (≤100), productId?, status?, search? }. status ∈ draft|in_review|approved|published|suspended|expired|archived.\n- get — { id|serial, format? (summary|full), lang? }.\n- create — { productId, identifier?, gtin?, serialNumber?, lineage? }. WRITE. IMPORTANT: makes a DRAFT passport: no plan DPP slot, never billed; the slot, and any overage past the plan cap, is taken when it is published in the TracePass dashboard. Counts against the daily write budget. identifier preferred, or legacy gtin + serialNumber; batteries accept ONLY gs1 and iso15459, else 400. Duplicate: 409. lineage (battery): a repurposed, remanufactured or reused battery needs a NEW passport linked to the original(s) (Art. 77(7)); immutable after create.\n- compliance — { id }. compliant | compliant_with_warnings | incomplete, with regulation-cited findings and byRegulation[]. A regulation absent from byRegulation raised no finding, which is not the same as passed.\n- get_qr — { id|serial, format? (svg|png), symbology? (qr|datamatrix) }. One unit's QR; the product's model-page QR is products get_model_qr.\n- list_snapshots — { id, page?, limit?, at? (ISO 8601: the snapshot valid then) }; get_snapshot — { id, snapshotId }. EN 18221 change archive, hash-chained.\n- get_condition_flags — { id|serial }. Approved yes/no facts that gate conditional duties.\n- set_condition_flags — { id|serial, flags: Record<flagKey, boolean|null> }. WRITE; null clears. WARNING: approving a flag can make fields required and block publishing if empty — fix them before or right after.\n- capture_measurements — { id|serial, measurements (≤500; measuredAt ISO 8601) }. WRITE, battery, published only; metered against the monthly measurement allowance, not the write budget.\n- list_measurements — { id|serial, fieldKey?, from?, to?, limit? (≤200), cursor? }; latest_measurements — { id|serial }.\n\n" +
-      "EU DPP REGISTRY (battery; paid plan; an OAuth app must act for an admin or owner): the operator registers a passport itself, on the Registry website. TracePass prepares what it submits (here) and records what it reports; it never submits to the Registry and never verifies the outcome. Recording a production registration, and undoing either record, is in tracepass_passport_lifecycle.\n- registry_readiness — { id }. { ready, findings[] }: the Registry's FORMAL pre-submission check, not the compliance verdict.\n- prepare_registry_upi — { id }. WRITE, published only. { upi } to paste into the Registry form. Submits nothing.\n- prepare_registry_upload_file — { passportIds (1–100) }. WRITE. { xml, filename, included, excluded }: the operator uploads `xml`. 1 write per included passport.\n- record_acceptance_test — { id, result: passed|failed, errorCode? }. WRITE, published only. The operator's ACCEPTANCE-environment result: no legal effect, not verified.\n\n" +
+      "EU DPP REGISTRY (battery; paid plan; an OAuth app must act for an admin or owner): the operator registers a passport itself, on the Registry website or with its own registration tool. TracePass prepares what it submits and records what it reports; it never submits to the Registry and never verifies the outcome. Recording a production registration, and undoing either record, is in tracepass_passport_lifecycle.\n- registry_readiness — { id }. { ready, findings[] }: the Registry's FORMAL pre-submission check, not the compliance verdict.\n- prepare_registry_upi — { id }. WRITE, published only. { upi } to paste into the Registry form. Submits nothing.\n- prepare_registry_upload_file — { passportIds (1–100) }. WRITE. { xml, filename, included, excluded }: the operator uploads `xml`. 1 write per included passport.\n- list_registry_submissions — { environment: production|acceptance }. The registration tool's submissions with no result yet. Approving passports for the tool is dashboard-only.\n- record_acceptance_test — { id, result: passed|failed, errorCode? }. WRITE, published only. The operator's ACCEPTANCE-environment result: no legal effect, not verified.\n\n" +
       "Detail, refusal codes: resource tracepass://reference/passports.",
     inputSchema: {
       action: actionEnum(
@@ -1110,6 +1112,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           "registry_readiness",
           "prepare_registry_upi",
           "prepare_registry_upload_file",
+          "list_registry_submissions",
           "record_acceptance_test",
           "get_condition_flags",
           "set_condition_flags",
@@ -1127,6 +1130,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
         .object({
           id: z.string().optional(),
           passportIds: z.array(z.string()).optional(),
+          environment: z.enum(["production", "acceptance"]).optional(),
           result: z.enum(["passed", "failed"]).optional(),
           errorCode: z.string().optional(),
           serial: z.string().optional(),
@@ -1205,6 +1209,13 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           if (isErr(p)) return p;
           return apiResult(
             await client.post("/api/v1/registry/upload-file", { passportIds: p.passportIds }),
+          );
+        }
+        case "list_registry_submissions": {
+          const p = parseArgs(SCHEMAS.registrySubmissions, a.args, "tracepass_passports", action);
+          if (isErr(p)) return p;
+          return apiResult(
+            await client.get(`/api/v1/registry/submissions${qs({ environment: p.environment })}`),
           );
         }
         case "record_acceptance_test": {
@@ -1722,8 +1733,8 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
     title: "TracePass passport lifecycle (irreversible actions)",
     description:
       "WARNING: Every action here changes what the public sees or is a legal act, some irreversible. `archive` permanently takes the passport off public view (its URL shows an archive notice; only an authority access grant still reads it). `record_registration` records the economic operator's registration in the production EU DPP Registry and locks the passport's operator and facility identifiers. `place_on_market` submits a registration to an EN 18222 registry API. The assistant MUST confirm with the user before each call. Use `suspend` (reversible — public QR shows 'suspended') as the safe alternative to archive when a change might need to be undone; a passport placed on the market cannot be suspended, because it must stay public.\n\n" +
-      "EU DPP REGISTRY: the operator registers a battery passport itself, on the Registry website; TracePass never submits to the Registry and never verifies the outcome. Only a production registration counts (acceptance has no legal effect). Readiness, preparing a submission and recording an acceptance test are in tracepass_passports. Paid plan; a connected app (OAuth) must act for an admin or owner. Refusal codes: resource tracepass://reference/lifecycle.\n\n" +
-      "Actions. All are WRITEs (1 write each). suspend and archive also take { serial, gtin? } instead of `id` (on 409 ambiguous_serial pass `gtin`).\n- record_registration — { id, placedOnMarketAt? (YYYY-MM-DD), registrationId? }. Battery, published only. Records that the operator has registered this passport in the PRODUCTION EU DPP Registry, as the operator states it; TracePass does not check it. Confirm with the user first, and only after the operator has registered on the Registry website. Effects: marked placed on the market; operator and facility identifiers locked (409 operator_locked); webhook fires.\n- undo_registration — { id, environment: production|acceptance }. Undoes a mistaken record; production unlocks the operator identifiers (a delivered webhook is not recalled). Changes nothing in the Registry. Confirm with the user first.\n- place_on_market — { id }. Battery, published only. Submits to the EN 18222 registry API in the account's registry settings. NOT the way into the EU DPP Registry, which does not accept it: use prepare_registry_upi / prepare_registry_upload_file, then record_registration. A legal act for the economic operator — confirm with the user first. ASYNCHRONOUS: answers 202 \"placing\"; follow placeOnMarketStatus (placing → placed | rejected) by reading the passport. 409 codes: resource tracepass://reference/lifecycle.\n- suspend — { id }. Reversible — public QR shows 'suspended'. Refused with 409 passport_placed_on_market once the passport is placed on the market or its registration is under way.\n- archive — { id, reason? }. IRREVERSIBLE and destructive — confirm with the user first. Its URL then shows an archive notice (machine formats 404); only an authority grant still reads it. reason is REQUIRED for battery passports (400 reason_required): recycled, never_placed (never placed on the market or put into service) or duplicate_or_error; never_placed is refused (409 reason_contradicts_placement) once placed on the market.\n- archive_product — { id }. Archives a PRODUCT (not a passport). Reversible — soft-archives it from the catalogue. 409 while any non-archived passport references it; archive those first.",
+      "EU DPP REGISTRY: the operator registers a battery passport itself, on the Registry website or with its own registration tool; TracePass never submits to the Registry and never verifies the outcome. Only a production registration counts (acceptance has no legal effect). Readiness, preparing a submission and recording an acceptance test are in tracepass_passports. Paid plan; a connected app (OAuth) must act for an admin or owner. Refusal codes: resource tracepass://reference/lifecycle.\n\n" +
+      "Actions. All are WRITEs (1 write each). suspend and archive also take { serial, gtin? } instead of `id` (on 409 ambiguous_serial pass `gtin`).\n- record_registration — { id, placedOnMarketAt? (YYYY-MM-DD), registrationId? }. Battery, published only. Records that the operator has registered this passport in the PRODUCTION EU DPP Registry, as the operator states it; TracePass does not check it. Confirm with the user first, and only after the operator has registered on the Registry website; the registration tool reports its own results. Effects: marked placed on the market; operator and facility identifiers locked (409 operator_locked); webhook fires.\n- undo_registration — { id, environment: production|acceptance }. Undoes a mistaken record; production unlocks the operator identifiers (a delivered webhook is not recalled). Changes nothing in the Registry. Confirm with the user first.\n- place_on_market — { id }. Battery, published only. Submits to the EN 18222 registry API in the account's registry settings. NOT the way into the EU DPP Registry, which does not accept it: use prepare_registry_upi / prepare_registry_upload_file, then record_registration. A legal act for the economic operator — confirm with the user first. ASYNCHRONOUS: answers 202 \"placing\"; follow placeOnMarketStatus (placing → placed | rejected) by reading the passport. 409 codes: resource tracepass://reference/lifecycle.\n- suspend — { id }. Reversible — public QR shows 'suspended'. Refused with 409 passport_placed_on_market once the passport is placed on the market or its registration is under way.\n- archive — { id, reason? }. IRREVERSIBLE and destructive — confirm with the user first. Its URL then shows an archive notice (machine formats 404); only an authority grant still reads it. reason is REQUIRED for battery passports (400 reason_required): recycled, never_placed (never placed on the market or put into service) or duplicate_or_error; never_placed is refused (409 reason_contradicts_placement) once placed on the market.\n- archive_product — { id }. Archives a PRODUCT (not a passport). Reversible — soft-archives it from the catalogue. 409 while any non-archived passport references it; archive those first.",
     inputSchema: {
       action: actionEnum(
         [
@@ -1831,6 +1842,7 @@ export function buildTools(client: TracePassClient): McpToolDefinition[] {
           if (
             action === "prepare_registry_upi" ||
             action === "prepare_registry_upload_file" ||
+            action === "list_registry_submissions" ||
             action === "record_acceptance_test"
           ) {
             return errorResult(

@@ -150,6 +150,7 @@
       "registry_readiness",
       "prepare_registry_upi",
       "prepare_registry_upload_file",
+      "list_registry_submissions",
       "record_acceptance_test",
       "get_condition_flags",
       "set_condition_flags",
@@ -173,6 +174,13 @@
        "items": {
         "type": "string"
        }
+      },
+      "environment": {
+       "type": "string",
+       "enum": [
+        "production",
+        "acceptance"
+       ]
       },
       "result": {
        "type": "string",

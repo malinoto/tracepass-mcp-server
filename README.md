@@ -122,17 +122,17 @@ Each takes an action enum plus action-specific arguments. The tools are:
 
 Each tool's full action set:
 
-| Tool                           | Actions                                                                                                                                                                                                                                                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tracepass_products`           | `list`, `get`, `create`, `create_batch`, `update`, `get_links`, `get_model_qr`                                                                                                                                                                                                                              |
-| `tracepass_passports`          | `list`, `get`, `compliance`, `registry_readiness`, `prepare_registry_upi`, `prepare_registry_upload_file`, `record_acceptance_test`, `get_condition_flags`, `set_condition_flags`, `capture_measurements`, `list_measurements`, `latest_measurements`, `create`, `get_qr`, `list_snapshots`, `get_snapshot` |
-| `tracepass_passport_fields`    | `update`                                                                                                                                                                                                                                                                                                    |
-| `tracepass_passport_parties`   | `set`, `remove`                                                                                                                                                                                                                                                                                             |
-| `tracepass_epcis`              | `export`, `capture`, `capture_job`, `query`                                                                                                                                                                                                                                                                 |
-| `tracepass_templates`          | `list`, `get`                                                                                                                                                                                                                                                                                               |
-| `tracepass_scope`              | `check`, `catalogue_report`, `catalogue_run`, `catalogue_run_status`                                                                                                                                                                                                                                        |
-| `tracepass_passport_lifecycle` | `record_registration`, `undo_registration`, `place_on_market`, `suspend`, `archive`, `archive_product`                                                                                                                                                                                                      |
-| `tracepass_access_grants`      | `list`, `get`, `create`, `update`, `revoke`, `activity`                                                                                                                                                                                                                                                     |
+| Tool                           | Actions                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tracepass_products`           | `list`, `get`, `create`, `create_batch`, `update`, `get_links`, `get_model_qr`                                                                                                                                                                                                                                                           |
+| `tracepass_passports`          | `list`, `get`, `compliance`, `registry_readiness`, `prepare_registry_upi`, `prepare_registry_upload_file`, `list_registry_submissions`, `record_acceptance_test`, `get_condition_flags`, `set_condition_flags`, `capture_measurements`, `list_measurements`, `latest_measurements`, `create`, `get_qr`, `list_snapshots`, `get_snapshot` |
+| `tracepass_passport_fields`    | `update`                                                                                                                                                                                                                                                                                                                                 |
+| `tracepass_passport_parties`   | `set`, `remove`                                                                                                                                                                                                                                                                                                                          |
+| `tracepass_epcis`              | `export`, `capture`, `capture_job`, `query`                                                                                                                                                                                                                                                                                              |
+| `tracepass_templates`          | `list`, `get`                                                                                                                                                                                                                                                                                                                            |
+| `tracepass_scope`              | `check`, `catalogue_report`, `catalogue_run`, `catalogue_run_status`                                                                                                                                                                                                                                                                     |
+| `tracepass_passport_lifecycle` | `record_registration`, `undo_registration`, `place_on_market`, `suspend`, `archive`, `archive_product`                                                                                                                                                                                                                                   |
+| `tracepass_access_grants`      | `list`, `get`, `create`, `update`, `revoke`, `activity`                                                                                                                                                                                                                                                                                  |
 
 Restricted and authority passport data is read through access grants the owner issues in the TracePass dashboard (role, scope, purpose, expiry); `tracepass_access_grants` lists, creates, changes and revokes them for the non-authority roles (authority grants are dashboard-only). It needs an OAuth connection approved for the `access_grants:read` / `access_grants:write` scopes, or an API key with "May manage access grants" switched on in the dashboard. A GTIN-only address (no serial) answers a public model page of the product, not a unit's passport.
 
@@ -211,7 +211,8 @@ metered.
 ### Registering a battery passport in the EU DPP Registry
 
 The economic operator registers a battery passport itself, on the EU DPP
-Registry website under its own EU Login. TracePass prepares what the
+Registry website under its own EU Login or with its own registration tool
+(below). TracePass prepares what the
 operator submits and records what the operator reports; it never submits
 to the Registry and never verifies the outcome.
 
@@ -230,6 +231,13 @@ to the Registry and never verifies the outcome.
    `record_registration` records it (`placedOnMarketAt` defaults to today):
    the passport is marked placed on the market and its operator and facility
    identifiers lock. `undo_registration` removes a mistaken record.
+
+To register without the website, the operator runs the open-source
+[registration tool](https://github.com/malinoto/tracepass-dpp-registry-tool)
+with its own Registry key, which TracePass never sees. A person approves the
+passports in the TracePass dashboard, the tool submits them and reports the
+answer. `tracepass_passports` `list_registry_submissions` (`{ environment }`)
+shows what has no result yet; running the tool again finishes it.
 
 These actions need a paid plan; a connected app (OAuth) must act for an
 admin or owner. `place_on_market` submits to an EN 18222 registry API and is
