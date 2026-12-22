@@ -894,7 +894,9 @@ export function createComplianceMcpServer(config: CreateComplianceMcpServerConfi
         description: tool.description,
         // Strict: an unknown key is refused, so a misnamed argument is never silently dropped.
         inputSchema: z.strictObject(tool.inputSchema),
-        annotations: tool.annotations,
+        // The Claude directory reads the listing name from annotations.title, not the
+        // top-level title, so it carries the same text in both places.
+        annotations: { ...tool.annotations, title: tool.title },
       },
       cb,
     );

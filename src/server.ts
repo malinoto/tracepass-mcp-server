@@ -126,7 +126,9 @@ export function createMcpServer(config: CreateMcpServerConfig): McpServer {
         description: tool.description,
         inputSchema: publishedInputSchema(tool.inputSchema, tool.example),
         outputSchema: tool.outputSchema,
-        annotations: tool.annotations,
+        // The Claude directory reads the listing name from annotations.title, not the
+        // top-level title, so it carries the same text in both places.
+        annotations: { ...tool.annotations, title: tool.title },
       },
       cb,
     );

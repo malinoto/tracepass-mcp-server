@@ -126,6 +126,7 @@
    "additionalProperties": false
   },
   "annotations": {
+   "title": "TracePass products",
    "readOnlyHint": false,
    "destructiveHint": true,
    "idempotentHint": false,
@@ -392,6 +393,7 @@
    "additionalProperties": false
   },
   "annotations": {
+   "title": "TracePass passports",
    "readOnlyHint": false,
    "destructiveHint": true,
    "idempotentHint": false,
@@ -502,6 +504,7 @@
    "additionalProperties": false
   },
   "annotations": {
+   "title": "TracePass passport fields",
    "readOnlyHint": false,
    "destructiveHint": true,
    "idempotentHint": true,
@@ -632,6 +635,7 @@
    "additionalProperties": false
   },
   "annotations": {
+   "title": "TracePass passport parties",
    "readOnlyHint": false,
    "destructiveHint": true,
    "idempotentHint": true,
@@ -748,6 +752,7 @@
    "additionalProperties": false
   },
   "annotations": {
+   "title": "TracePass EPCIS 2.0",
    "readOnlyHint": false,
    "destructiveHint": false,
    "idempotentHint": false,
@@ -834,6 +839,7 @@
    "additionalProperties": false
   },
   "annotations": {
+   "title": "TracePass DPP templates (regulatory schemas)",
    "readOnlyHint": true,
    "destructiveHint": false,
    "idempotentHint": true,
@@ -1019,6 +1025,7 @@
    "additionalProperties": false
   },
   "annotations": {
+   "title": "TracePass DPP scope checker",
    "readOnlyHint": false,
    "destructiveHint": false,
    "idempotentHint": false,
@@ -1136,6 +1143,7 @@
    "additionalProperties": false
   },
   "annotations": {
+   "title": "TracePass passport lifecycle (irreversible actions)",
    "readOnlyHint": false,
    "destructiveHint": true,
    "idempotentHint": false,
@@ -1289,6 +1297,7 @@
    "additionalProperties": false
   },
   "annotations": {
+   "title": "TracePass access grants",
    "readOnlyHint": false,
    "destructiveHint": true,
    "idempotentHint": false,

@@ -41,6 +41,8 @@ describe.each([
     expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools) {
       expect(tool.title, tool.name).toBeTruthy();
+      // The Claude directory reads the name from annotations.title and flags a tool without it.
+      expect(tool.annotations?.title, `${tool.name}.annotations.title`).toBe(tool.title);
       for (const hint of HINTS) {
         expect(typeof tool.annotations?.[hint], `${tool.name}.${hint}`).toBe("boolean");
       }
