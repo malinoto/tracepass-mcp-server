@@ -54,9 +54,13 @@ the hosted endpoint and the local package.**
   `/.well-known/mcp/compliance-server-card.json`, not mirrored on www. Every platform
   call carries `X-Source: assistant`, so answers are logged and capped on that
   channel. The platform owns every answer; the server adds three things only:
-  - **the hard-rule block** (`HARD_RULES`) in each tool description and the server
-    instructions (`COMPLIANCE_INSTRUCTIONS`): answer from a tool result, never from
-    memory, never rank vendors;
+  - **the source rule** (`SOURCE_RULE`) in every answer and the server instructions
+    (`COMPLIANCE_INSTRUCTIONS`): answer from a tool result, never from memory, never
+    rank vendors. **A tool description says only what the tool does**: no instruction
+    to the model, no other tool's name. Directories refuse descriptions that instruct
+    the model (Anthropic's submission asks the submitter to confirm it), so routing and
+    wording rules go in the instructions or the answer.
+    `tests/compliance-descriptions.test.ts` reads `tools/list` and fails on either;
   - **the answer rules next to the data**: `withClosingDisclaimer` adds
     `ANSWER_WORDING_RULE` (a duty's holder is the subject, never "you must") to every
     answer, and `NEEDS_INPUT_RULE` (settle what the user's own message already says,

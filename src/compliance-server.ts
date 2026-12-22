@@ -100,6 +100,7 @@ export function withClosingDisclaimer(result: ToolResult, body: unknown): ToolRe
   if (typeof disclaimer !== "string" || disclaimer.trim() === "") return result;
   const rules = [
     ...(fields?.status === "needs_input" ? [NEEDS_INPUT_RULE] : []),
+    SOURCE_RULE,
     ANSWER_WORDING_RULE,
   ];
   return {
@@ -262,14 +263,17 @@ export const TEMPLATE_CATEGORIES = [
 ] as const;
 
 const TEMPLATE_CATEGORY_HINT =
-  "Product category key, one of the listed values. Map the user's product to the closest key (paint → paints-coatings, an e-bike battery → battery). Never pass the user's own words. If none fits, there is no passport template for it: say so instead of calling.";
+  "Product category key, one of the listed values: the closest key for the product (paint → paints-coatings, an e-bike battery → battery), not free text. A product no key fits has no passport template.";
 
 // ---------------------------------------------------------------------------
-// Hard-rule block appended to every tool description (draft C)
+// The source rule. Tool descriptions say only what a tool does: directories
+// (Anthropic's among them) refuse descriptions that instruct the model. The rule
+// travels in COMPLIANCE_INSTRUCTIONS and, next to the data, in every answer
+// (withClosingDisclaimer), where models keep it.
 // ---------------------------------------------------------------------------
 
-const HARD_RULES =
-  ' Use only what this tool returns: add no facts, dates or articles of your own, not even today\'s date. Keep every citation and the disclaimer line, and any "Planned, not law yet" or "being re-checked" label. For inScope no, never say "not yet" or "yet"; for pending, name the planned act from data.planned. Phrase answers about the product type, never as personal duties ("you must"). Never rank or recommend vendors. Never call this advice or yourself a consultant. If the result is not_covered, say so and point to the article given.';
+export const SOURCE_RULE =
+  'Use only what this tool returns: add no facts, dates or articles of your own, not even today\'s date. Keep every citation and the disclaimer line, and any "Planned, not law yet" or "being re-checked" label. For inScope no, never say "not yet" or "yet"; for pending, name the planned act from data.planned. Phrase answers about the product type, never as personal duties ("you must"). Never rank or recommend vendors. Never call this advice or yourself a consultant. If the result is not_covered, say so and point to the article given.';
 
 // ---------------------------------------------------------------------------
 // Tool interface (same pattern as supplier-server.ts)
@@ -303,21 +307,20 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
       name: "scope_check",
       title: "Check if a product needs a passport",
       description:
-        'Checks whether EU law requires a Digital Product Passport for a type of product, from when, and what the law requires of each role. Use it for "do I need a passport", "from when", "who is responsible", whether that responsibility can be handed to another company, who keeps and stores the passport and whether it must stay available after the company ceases, whether there is one passport per item, batch or model, and for repurposing, remanufacturing, waste or a battery inside another product. Pass whatever facts the user gave; if the result is needs_input, ask the user its questions in plain words and call again. The result\'s data.inScope is yes (a passport is required), no (none required and none planned, or only the ESPR framework applies; packaging has no passport act), pending (none today, but a passport act is planned: data.planned names it) or depends (on unanswered facts).' +
-        HARD_RULES,
+        "Checks whether EU law requires a Digital Product Passport for a type of product, from when, and what the law requires of each role. Covers whether a passport is needed and from when, who is responsible and whether that responsibility can be handed to another company, who keeps and stores the passport and whether it must stay available after the company ceases, whether there is one passport per item, batch or model, and repurposing, remanufacturing, waste or a battery inside another product. Takes the facts known about the product; a needs_input result lists the facts still missing. The result's data.inScope is yes (a passport is required), no (none required and none planned, or only the ESPR framework applies; packaging has no passport act), pending (none today, but a passport act is planned: data.planned names it) or depends (on unanswered facts).",
       inputSchema: {
         category: z
           .enum(SCOPE_CATEGORIES)
           .optional()
           .describe(
-            "Product category key, one of the listed values. Map the user's product to the closest key (paint → paints-coatings, an e-bike battery → battery). Consumer goods no other key names (cosmetics, personal care, food and drink, household consumables other than detergents) are fmcg. Use \"other\" only for a product no key covers; its result is not_covered. Never pass the user's own words.",
+            'Product category key, one of the listed values: the closest key for the product (paint → paints-coatings, an e-bike battery → battery), not free text. Consumer goods no other key names (cosmetics, personal care, food and drink, household consumables other than detergents) are fmcg. "other" only fits a product no key covers, and its result is not_covered.',
           ),
         role: z
           .string()
           .max(120)
           .optional()
           .describe(
-            'The user\'s role in a few plain words, e.g. "maker", "own brand", "importer", "reseller", "authorised representative". Use "own brand" when another company makes the product and the user sells it under its own name. The platform maps this to the act\'s term.',
+            'The user\'s role in a few plain words, e.g. "maker", "own brand", "importer", "reseller", "authorised representative". "own brand" means another company makes the product and the user sells it under its own name. The platform maps this to the act\'s term.',
           ),
         placedOnMarket: z
           .strictObject({
@@ -330,7 +333,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
           .record(z.string(), z.unknown())
           .optional()
           .describe(
-            'Product facts the scope rules declare, e.g. {"battery.capacityKWh": 10}. Any other key is rejected, so pass only a fact you know the rules use (such as one a needs_input result asked for), and never the user\'s question or free text.',
+            'Product facts the scope rules declare, e.g. {"battery.capacityKWh": 10}. Only keys the rules declare are accepted (a needs_input result names the ones it needs); any other key, or free text, is rejected.',
           ),
         lifecycleEvent: z
           .enum([
@@ -344,7 +347,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
           ])
           .optional()
           .describe(
-            "What happened to a used product before it is offered again, when the user says so: prepared_for_reuse, prepared_for_repurposing, repurposed, remanufactured, repaired, became_waste or recycled. Not a fact key. Omit it for a new product.",
+            "What happened to a used product before it is offered again: prepared_for_reuse, prepared_for_repurposing, repurposed, remanufactured, repaired, became_waste or recycled. Not a fact key. Absent for a new product.",
           ),
         locale: z
           .enum(["en", "bg", "de", "it"])
@@ -377,8 +380,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
       name: "required_fields",
       title: "List required passport fields",
       description:
-        "Lists the data a passport must contain for a product category, with the article requiring each field, who may see it, how often it changes, and whether it usually comes from the maker or a supplier. Call it without `group` for a summary (counts by group), then with a `group` for the fields." +
-        HARD_RULES,
+        "Lists the data a passport must contain for a product category, with the article requiring each field, who may see it, how often it changes, and whether it usually comes from the maker or a supplier. Without `group` it returns a summary (counts by group); with a `group`, that group's fields.",
       inputSchema: {
         category: z.enum(TEMPLATE_CATEGORIES).describe(TEMPLATE_CATEGORY_HINT),
         subType: z
@@ -427,8 +429,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
       name: "what_changed",
       title: "What changed in EU passport law",
       description:
-        'Reports changes in EU passport law and standards for the user\'s categories since a date (default: since they last asked). Use it for "what\'s new" or "has X been adopted". Items marked "Planned, not law yet" are upcoming obligations, not yet in force.' +
-        HARD_RULES,
+        'Reports changes in EU passport law and standards for the user\'s categories since a date (default: since they last asked), for questions like "what\'s new" or "has X been adopted". Items marked "Planned, not law yet" are upcoming obligations, not yet in force.',
       inputSchema: {
         categories: z
           .array(z.string().max(100))
@@ -468,8 +469,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
       name: "registry_guidance",
       title: "EU DPP Registry guidance",
       description:
-        "Explains the EU DPP Registry and the technical side: registration in the registry, identifiers, QR and data carriers, data formats (JSON, HTML, data models) and standards, and where passport data is kept. Each point carries the date of its source. For who owes, keeps or may hand off a passport, use scope_check." +
-        HARD_RULES,
+        "Explains the EU DPP Registry and the technical side: registration in the registry, identifiers, QR and data carriers, data formats (JSON, HTML, data models) and standards, and where passport data is kept. Each point carries the date of its source. It does not cover who owes, keeps or may hand off a passport.",
       inputSchema: {
         topic: z
           .enum([
@@ -520,8 +520,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
       name: "create_draft_passport",
       title: "Create a draft passport",
       description:
-        'Creates a **draft** passport in the user\'s own TracePass account from facts they stated. Use it whenever the user asks to create a passport, including "create and publish": create the draft, then say that publishing is done by the user in TracePass. It never publishes. If the result asks for an identifier, ask the user; never invent one.' +
-        HARD_RULES,
+        "Creates a **draft** passport in the user's own TracePass account from facts they stated. It never publishes: publishing is done by the user in TracePass. Without a GTIN and a serial number it creates nothing and returns a needs_input result naming them.",
       inputSchema: {
         category: z.enum(TEMPLATE_CATEGORIES).describe(TEMPLATE_CATEGORY_HINT),
         productName: z.string().min(1).max(255).describe("The product's name."),
@@ -530,7 +529,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
           .max(20)
           .optional()
           .describe(
-            "The product's GTIN (barcode number, 8–14 digits). Required for most passport types. If missing, the tool will ask the user for it.",
+            "The product's GTIN (barcode number, 8–14 digits). Required for most passport types; without it the tool returns needs_input.",
           ),
         serialNumber: z
           .string()
@@ -542,7 +541,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
           .max(100)
           .optional()
           .describe(
-            "Battery only: EV, LMT or industrial_gt_2kwh. Used to count the required fields for that battery type; ask the user rather than guess.",
+            "Battery only: EV, LMT or industrial_gt_2kwh. Used to count the required fields for that battery type.",
           ),
       },
       annotations: {
@@ -690,8 +689,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
       name: "report_answer",
       title: "Report a wrong or unclear answer",
       description:
-        "Use it when the user says an answer was wrong or unclear. Pass their words and the `ruleIds` of the answer. The report goes to a review queue." +
-        HARD_RULES,
+        "Sends a user's report that an answer was wrong or unclear, with the answer's `ruleIds`, to a review queue.",
       inputSchema: {
         what: z
           .string()
@@ -701,9 +699,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
         ruleIds: z
           .array(z.string())
           .optional()
-          .describe(
-            "The ruleIds from the answer that was reported. Pass them from the result unchanged.",
-          ),
+          .describe("The ruleIds of the reported answer, exactly as the answer gave them."),
       },
       annotations: {
         readOnlyHint: false,
@@ -728,8 +724,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
       name: "get_profile",
       title: "Read stored company facts",
       description:
-        "Shows the company facts the assistant has stored (categories, markets, role, own-brand flag, etc.) and when they were last updated." +
-        HARD_RULES,
+        "Shows the company facts the assistant has stored (categories, markets, role, own-brand flag, etc.) and when they were last updated.",
       inputSchema: {},
       annotations: {
         readOnlyHint: true,
@@ -749,8 +744,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
       name: "update_profile",
       title: "Save or correct company facts",
       description:
-        "Saves or corrects company facts. Use it when the user states a lasting fact about their company (role, categories, markets, own-brand), or to save a `learnable` fact from a result. The update merges the given facts into the existing profile; it does not replace the whole profile." +
-        HARD_RULES,
+        "Saves or corrects lasting company facts (role, categories, markets, own-brand, or a `learnable` fact a result offers). The update merges the given facts into the existing profile; it does not replace the whole profile.",
       inputSchema: {
         role: z
           .enum([
@@ -829,9 +823,7 @@ export function buildComplianceTools(client: TracePassClient): ComplianceTool[] 
     {
       name: "delete_profile",
       title: "Delete all stored company facts",
-      description:
-        "Deletes every stored company fact. Use it only when the user explicitly asks to delete their profile. This is a separate tool so the assistant asks for confirmation before running it." +
-        HARD_RULES,
+      description: "Deletes every stored company fact. It cannot be undone.",
       inputSchema: {},
       annotations: {
         readOnlyHint: false,
@@ -852,10 +844,13 @@ export const COMPLIANCE_INSTRUCTIONS =
   "Questions about vendors, software, providers or prices are not in the tools: call no tool, and say you do not compare, rank or price vendors. " +
   "Use only what the tools return: add no facts, dates or articles of your own, not even today's date. Keep every citation and the disclaimer. " +
   "Reading a fact from the user's own description into a tool call (a rack UPS for server rooms is for industrial use) is not adding a fact: fill every fact the user's message settles, and ask only what it leaves open. " +
-  "For a scope question, call scope_check. For field requirements, call required_fields. For law changes, call what_changed. For registry, call registry_guidance. " +
-  "When the user asks to create a passport, call create_draft_passport — it never publishes. " +
+  "For a scope question, call scope_check; pass the facts the user gave, and on needs_input ask only the questions their message leaves open, then call again. For field requirements, call required_fields. For law changes, call what_changed. For registry, call registry_guidance; who owes, keeps or may hand off a passport is a scope question. " +
+  "Map the user's product to a category key yourself and never pass their own words as one; if no key fits, say there is no passport template for it instead of calling. " +
+  'When the user asks to create a passport, including "create and publish", call create_draft_passport, then say that publishing is done by the user in TracePass: it never publishes. Never invent a GTIN, serial number or battery type; ask the user. ' +
   "Offer to save any lasting company facts the user states (role, categories, markets) with update_profile. " +
   "If an answer is flagged as wrong, call report_answer with the user's words and the ruleIds. " +
+  "Call delete_profile only when the user explicitly asks to delete their profile, and confirm with them first. " +
+  "Phrase answers about the product type, never as personal duties. Never call an answer advice or yourself a consultant. If a result is not_covered, say so and point to the article given. " +
   'Say answers are "Planned, not law yet" for planned items. For a "no" answer never say "not yet"; for "pending", name the planned act. ' +
   "Where ruleStatus is needs_recheck, say the law behind the act changed and the rules are being re-checked. " +
   `${ANSWER_WORDING_RULE} ` +
